@@ -1,0 +1,30 @@
+# Python bytecode & cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Large synthetic datasets & trained model weights
+data/synthetic/*.npz
+*.pt
+*.pth
+*.ckpt
+*.onnx
+
+# Track README preview export explicitly
+!data/exports/
+!data/exports/sample_preview.png
+
+# IDE & OS metadata
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,6 @@
+# Phase 1 dependencies for AeroGuard-Sim (Data Factory & Physics Generator)
+numpy>=1.26
+scipy>=1.11
+opencv-python>=4.8
+matplotlib>=3.8
+tqdm>=4.66

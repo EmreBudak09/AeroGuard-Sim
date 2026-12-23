@@ -1,0 +1,298 @@
+"""Vectorized synthetic aerodynamic and structural physics generator.
+
+Computes fast, physically motivated 2D target heatmaps (pressure, thermal load,
+and structural stress) from an airframe binary mask and flight-envelope scalars.
+These synthetic fields serve as Phase 1 surrogate training targets before
+integrating higher-fidelity CFD/FEA solvers in later phases.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+from scipy.ndimage import distance_transform_edt, gaussian_filter, sobel
+
+from config.settings import AOA_RANGE, MACH_RANGE, MATERIAL_STRENGTH_RANGE
+
+
+def _normalize_field(field: np.ndarray) -> np.ndarray:
+    """Safely normalize an array to ``[0.0, 1.0]`` as ``float32``."""
+    arr = np.asarray(field, dtype=np.float32)
+    f_min = float(arr.min())
+    f_max = float(arr.max())
+    if f_max - f_min < 1e-8:
+        return np.zeros_like(arr, dtype=np.float32)
+    return ((arr - f_min) / (f_max - f_min)).astype(np.float32)
+
+
+def _normalize_scalar(value: float, bounds: tuple[float, float]) -> float:
+    """Clamp and linearly normalize a scalar into ``[0.0, 1.0]``."""
+    low, high = bounds
+    return float(np.clip((value - low) / (high - low), 0.0, 1.0))
+
+
+class PhysicsGenerator:
+    """Generates normalized input/target tensors for aerodynamic surrogate modeling.
+
+    Input tensor ``X`` has shape ``(4, H, W)`` (``float32``):
+        - ``X[0]``: Binary body mask (``0.0`` air, ``1.0`` solid body)
+        - ``X[1]``: Normalized Mach number channel
+        - ``X[2]``: Normalized Angle of Attack (AoA) channel
+        - ``X[3]``: Normalized material strength factor channel
+
+    Target tensor ``Y`` has shape ``(3, H, W)`` (``float32``), each in ``[0.0, 1.0]``:
+        - ``Y[0]``: ``pressure_map`` (stagnation + windward + bow shockwave envelope)
+        - ``Y[1]``: ``thermal_map`` (aerodynamic heating at nose and leading edges)
+        - ``Y[2]``: ``stress_map`` (structural stress combining pressure, thermal, and
+          wing-body junction concentrations, inversely scaled by material strength)
+    """
+
+    def generate(
+        self,
+        mask: np.ndarray,
+        mach: float,
+        aoa_deg: float,
+        material_strength: float,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Compute input tensor ``X`` and target heatmaps ``Y`` for one scenario.
+
+        Args:
+            mask: 2D binary array (``0``: air, ``1``: solid body).
+            mach: Freestream Mach number (expected in ``[0.5, 5.0]``).
+            aoa_deg: Angle of attack in degrees (expected in ``[-15.0, 15.0]``).
+            material_strength: Relative strength factor (expected in ``[0.5, 1.5]``).
+
+        Returns:
+            Tuple ``(X, Y)`` with shapes ``(4, H, W)`` and ``(3, H, W)``, dtype ``float32``.
+        """
+        body = (np.asarray(mask) > 0).astype(np.float32)
+        if body.ndim != 2:
+            raise ValueError(f"mask must be a 2D array, got shape {body.shape}.")
+        if not np.any(body):
+            raise ValueError("mask must contain at least one solid pixel.")
+
+        h, w = body.shape
+        mach_c = float(np.clip(mach, *MACH_RANGE))
+        aoa_c = float(np.clip(aoa_deg, *AOA_RANGE))
+        mat_c = float(np.clip(material_strength, *MATERIAL_STRENGTH_RANGE))
+
+        mach_norm = _normalize_scalar(mach_c, MACH_RANGE)
+        aoa_norm = _normalize_scalar(aoa_c, AOA_RANGE)
+        mat_norm = _normalize_scalar(mat_c, MATERIAL_STRENGTH_RANGE)
+
+        # Coordinate grids
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+
+        # Signed-distance proxies
+        dist_out = distance_transform_edt(body == 0).astype(np.float32)
+        dist_in = distance_transform_edt(body > 0).astype(np.float32)
+
+        # Smooth outward surface normals derived from the body mask gradient
+        smooth_body = gaussian_filter(body, sigma=1.6)
+        grad_x = sobel(smooth_body, axis=1)
+        grad_y = sobel(smooth_body, axis=0)
+        grad_mag = np.sqrt(grad_x**2 + grad_y**2) + 1e-6
+        # Gradient of solid mask points inward; negate for outward normal
+        nx = -grad_x / grad_mag
+        ny = -grad_y / grad_mag
+
+        # Incoming freestream direction (airflow travels left-to-right, +x).
+        # Positive AoA pitches the nose UP, so relative airflow tilts upward (-y).
+        aoa_rad = np.deg2rad(aoa_c)
+        flow_x = np.cos(aoa_rad)
+        flow_y = -np.sin(aoa_rad)
+
+        # Windward facing factor: highest where outward normal opposes airflow
+        windward = np.clip(-(nx * flow_x + ny * flow_y), 0.0, 1.0)
+        leading_edge = np.clip(-nx, 0.0, 1.0)
+
+        # Locate the nose tip (leftmost solid column, median y of leftmost pixels)
+        ys_body, xs_body = np.where(body > 0)
+        nose_x = float(xs_body.min())
+        nose_y = float(np.median(ys_body[xs_body <= nose_x + 2]))
+        nose_dist = np.sqrt((xx - nose_x) ** 2 + (yy - nose_y) ** 2)
+
+        # ------------------------------------------------------------------
+        # 1. Pressure / Shockwave Map
+        # ------------------------------------------------------------------
+        pressure_map = self._compute_pressure_map(
+            body=body,
+            dist_out=dist_out,
+            windward=windward,
+            nose_x=nose_x,
+            nose_y=nose_y,
+            nose_dist=nose_dist,
+            xx=xx,
+            yy=yy,
+            mach=mach_c,
+            mach_norm=mach_norm,
+            aoa_rad=aoa_rad,
+        )
+
+        # ------------------------------------------------------------------
+        # 2. Aerodynamic Thermal Map
+        # ------------------------------------------------------------------
+        thermal_map = self._compute_thermal_map(
+            body=body,
+            dist_out=dist_out,
+            dist_in=dist_in,
+            windward=windward,
+            leading_edge=leading_edge,
+            nose_dist=nose_dist,
+            mach=mach_c,
+            mach_norm=mach_norm,
+        )
+
+        # ------------------------------------------------------------------
+        # 3. Structural Stress Map (inside solid airframe)
+        # ------------------------------------------------------------------
+        stress_map = self._compute_stress_map(
+            body=body,
+            dist_in=dist_in,
+            pressure_map=pressure_map,
+            thermal_map=thermal_map,
+            material_strength=mat_c,
+            mach_norm=mach_norm,
+        )
+
+        # Assemble input tensor X: (4, H, W)
+        x_tensor = np.stack(
+            [
+                body,
+                np.full((h, w), mach_norm, dtype=np.float32),
+                np.full((h, w), aoa_norm, dtype=np.float32),
+                np.full((h, w), mat_norm, dtype=np.float32),
+            ],
+            axis=0,
+        ).astype(np.float32)
+
+        # Assemble target tensor Y: (3, H, W)
+        y_tensor = np.stack([pressure_map, thermal_map, stress_map], axis=0).astype(
+            np.float32
+        )
+
+        return x_tensor, y_tensor
+
+    def _compute_pressure_map(
+        self,
+        body: np.ndarray,
+        dist_out: np.ndarray,
+        windward: np.ndarray,
+        nose_x: float,
+        nose_y: float,
+        nose_dist: np.ndarray,
+        xx: np.ndarray,
+        yy: np.ndarray,
+        mach: float,
+        mach_norm: float,
+        aoa_rad: float,
+    ) -> np.ndarray:
+        """Compute normalized aerodynamic pressure and bow-shock concentration."""
+        # Near-wall surface pressure envelope driven by windward inclination
+        windward_blurred = gaussian_filter(windward * (1.0 - body), sigma=2.2)
+        surface_decay = np.exp(-dist_out / (4.5 + 3.0 * (1.0 - mach_norm)))
+        surface_pressure = (0.35 + 1.45 * windward_blurred) * surface_decay
+
+        # Stagnation peak at the nose tip
+        stagnation = np.exp(-(nose_dist**2) / (2.0 * (7.5 - 2.0 * mach_norm) ** 2))
+
+        # Mach-dependent bow shockwave cone trailing downstream from nose tip
+        dx = xx - nose_x
+        dy = yy - nose_y
+        # Rotate downstream axis slightly opposite AoA to mimic flow deflection
+        dx_rot = dx * np.cos(-aoa_rad * 0.45) - dy * np.sin(-aoa_rad * 0.45)
+        dy_rot = dx * np.sin(-aoa_rad * 0.45) + dy * np.cos(-aoa_rad * 0.45)
+
+        shock_angle = np.arcsin(1.0 / max(mach, 1.05))
+        shock_slope = np.tan(shock_angle)
+        cone_radius = np.maximum(0.0, dx_rot + 2.0) * shock_slope
+        radial_err = np.abs(np.abs(dy_rot) - cone_radius)
+        shock_band = np.exp(-(radial_err**2) / (2.0 * (3.2 + 2.5 * (1.0 - mach_norm)) ** 2))
+        downstream_mask = np.clip((dx_rot + 6.0) / 10.0, 0.0, 1.0)
+        downstream_fade = np.exp(-np.maximum(0.0, dx_rot) / 88.0)
+
+        shock_strength = np.clip((mach - 0.8) / 1.4, 0.0, 1.0) * (0.45 + 0.55 * mach_norm)
+        bow_shock = shock_strength * shock_band * downstream_mask * downstream_fade
+
+        # Mild wake low-pressure attenuation; keep solid interior attenuated
+        raw_pressure = (
+            (0.45 + 0.55 * mach_norm) * stagnation
+            + (0.55 + 0.70 * mach_norm) * surface_pressure
+            + 0.75 * bow_shock
+        )
+        raw_pressure = gaussian_filter(raw_pressure, sigma=1.1)
+        # Keep slight footprint on the body skin while emphasizing exterior field
+        skin_mask = 1.0 - 0.82 * body
+        return _normalize_field(raw_pressure * skin_mask)
+
+    def _compute_thermal_map(
+        self,
+        body: np.ndarray,
+        dist_out: np.ndarray,
+        dist_in: np.ndarray,
+        windward: np.ndarray,
+        leading_edge: np.ndarray,
+        nose_dist: np.ndarray,
+        mach: float,
+        mach_norm: float,
+    ) -> np.ndarray:
+        """Compute normalized aerodynamic heating peaking at nose and leading edges."""
+        # Stagnation heating increases sharply with Mach number (proxy ~ M^2)
+        mach_heat = 0.18 + 0.82 * ((mach / 5.0) ** 1.6)
+
+        # Focused nose-tip thermal plume
+        nose_heat = np.exp(-(nose_dist**2) / (2.0 * (6.2 + 2.2 * mach_norm) ** 2))
+
+        # Leading-edge and windward boundary-layer heating
+        edge_heat = (0.65 * leading_edge + 0.45 * windward)
+        boundary_band = np.exp(-dist_out / 3.4) * np.exp(-dist_in / 4.2)
+        leading_thermal = gaussian_filter(edge_heat * boundary_band, sigma=1.6)
+
+        # Diffuse heat slightly onto the immediate airframe skin
+        skin_glow = np.exp(-dist_out / 2.6) * np.exp(-dist_in / 2.8)
+
+        raw_thermal = mach_heat * (
+            1.35 * nose_heat + 1.15 * leading_thermal + 0.18 * skin_glow
+        )
+        raw_thermal = gaussian_filter(raw_thermal, sigma=1.0)
+        return _normalize_field(raw_thermal)
+
+    def _compute_stress_map(
+        self,
+        body: np.ndarray,
+        dist_in: np.ndarray,
+        pressure_map: np.ndarray,
+        thermal_map: np.ndarray,
+        material_strength: float,
+        mach_norm: float,
+    ) -> np.ndarray:
+        """Compute normalized internal structural stress scaled inversely by strength."""
+        # Transmit exterior aerodynamic pressure load slightly inward into the skin
+        coupled_pressure = gaussian_filter(pressure_map, sigma=3.0)
+        coupled_thermal = gaussian_filter(thermal_map, sigma=2.2)
+
+        # Detect wing-body junctions / concave corners using local smoothing contrast
+        wide_blur = gaussian_filter(body, sigma=4.2)
+        narrow_blur = gaussian_filter(body, sigma=1.2)
+        # Concave junctions have high surrounding solid fraction compared to narrow ridge
+        junction_proxy = np.clip((wide_blur - 0.55 * narrow_blur), 0.0, 1.0) * body
+        junction_stress = gaussian_filter(junction_proxy, sigma=2.0)
+
+        # Internal skin concentration (shell bending peaks near outer surface & roots)
+        skin_factor = 0.50 + 0.50 * np.exp(-dist_in / 3.5)
+
+        raw_stress = (
+            (0.45 + 0.45 * mach_norm) * coupled_pressure * skin_factor
+            + 0.42 * coupled_thermal
+            + 0.65 * junction_stress
+        )
+        # Scale inversely by material strength factor (weaker material => higher stress ratio)
+        raw_stress = (raw_stress / max(material_strength, 0.25)) * body
+        raw_stress = gaussian_filter(raw_stress, sigma=1.0) * body
+
+        # Normalize against a robust upper scale so material differences remain visible
+        peak = float(raw_stress.max())
+        if peak < 1e-8:
+            return np.zeros_like(body, dtype=np.float32)
+        # Blend absolute and relative scaling so output stays in [0, 1]
+        norm_stress = np.clip(raw_stress / max(peak, 0.35), 0.0, 1.0)
+        return (norm_stress * body).astype(np.float32)
