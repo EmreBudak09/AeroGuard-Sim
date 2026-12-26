@@ -54,7 +54,7 @@ QGroupBox::title {
     color: #0f172a;
     font-weight: 700;
     font-size: 12.5px;
-    background-color: #f4f6f9;
+    background-color: #ffffff;
 }
 
 QLabel {

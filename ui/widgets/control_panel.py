@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from config.settings import BODY_TYPES, MATERIALS
+from ui.i18n import tr_text
 
 
 class ControlPanel(QWidget):
@@ -24,8 +25,11 @@ class ControlPanel(QWidget):
     run_requested = Signal()
     export_requested = Signal()
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, lang: str = "en") -> None:
         super().__init__(parent)
+        self._lang = lang
+        self._busy = False
+        self._model_missing = False
         self.setMinimumWidth(290)
         self.setMaximumWidth(340)
 
@@ -33,20 +37,22 @@ class ControlPanel(QWidget):
         root.setContentsMargins(6, 6, 6, 6)
         root.setSpacing(10)
 
-        title = QLabel("Simulation Controls")
-        title.setObjectName("sectionTitle")
-        root.addWidget(title)
+        self.title_label = QLabel()
+        self.title_label.setObjectName("sectionTitle")
+        root.addWidget(self.title_label)
 
         # Vehicle & Material Group
-        vehicle_group = QGroupBox("Airframe & Material")
-        vehicle_form = QFormLayout(vehicle_group)
+        self.vehicle_group = QGroupBox()
+        vehicle_form = QFormLayout(self.vehicle_group)
         vehicle_form.setSpacing(10)
 
+        self.body_field_label = QLabel()
         self.body_combo = QComboBox()
         for bt in BODY_TYPES:
             self.body_combo.addItem(bt.replace("_", " ").title(), userData=bt)
-        vehicle_form.addRow("Body Type:", self.body_combo)
+        vehicle_form.addRow(self.body_field_label, self.body_combo)
 
+        self.material_field_label = QLabel()
         self.material_combo = QComboBox()
         for mat_name, props in MATERIALS.items():
             self.material_combo.addItem(
@@ -54,12 +60,12 @@ class ControlPanel(QWidget):
                 userData=mat_name,
             )
         self.material_combo.setCurrentIndex(1)  # Default: Titanium
-        vehicle_form.addRow("Material:", self.material_combo)
-        root.addWidget(vehicle_group)
+        vehicle_form.addRow(self.material_field_label, self.material_combo)
+        root.addWidget(self.vehicle_group)
 
         # Flight Envelope Group
-        flight_group = QGroupBox("Flight Envelope")
-        flight_layout = QVBoxLayout(flight_group)
+        self.flight_group = QGroupBox()
+        flight_layout = QVBoxLayout(self.flight_group)
         flight_layout.setSpacing(8)
 
         self.mach_slider, self.mach_label = self._make_slider(
@@ -69,7 +75,8 @@ class ControlPanel(QWidget):
             default=320,
             formatter=lambda v: f"{v / 100.0:.2f}",
         )
-        flight_layout.addLayout(self._wrap_slider_row("Mach Number", self.mach_label))
+        self.mach_name_label = QLabel()
+        flight_layout.addLayout(self._wrap_slider_row(self.mach_name_label, self.mach_label))
         flight_layout.addWidget(self.mach_slider)
 
         self.aoa_slider, self.aoa_label = self._make_slider(
@@ -79,13 +86,14 @@ class ControlPanel(QWidget):
             default=60,
             formatter=lambda v: f"{v / 10.0:+.1f}°",
         )
-        flight_layout.addLayout(self._wrap_slider_row("Angle of Attack (AoA)", self.aoa_label))
+        self.aoa_name_label = QLabel()
+        flight_layout.addLayout(self._wrap_slider_row(self.aoa_name_label, self.aoa_label))
         flight_layout.addWidget(self.aoa_slider)
-        root.addWidget(flight_group)
+        root.addWidget(self.flight_group)
 
         # Geometry Group
-        geom_group = QGroupBox("Geometry Parameters")
-        geom_layout = QVBoxLayout(geom_group)
+        self.geom_group = QGroupBox()
+        geom_layout = QVBoxLayout(self.geom_group)
         geom_layout.setSpacing(8)
 
         self.nose_slider, self.nose_label = self._make_slider(
@@ -95,7 +103,8 @@ class ControlPanel(QWidget):
             default=72,
             formatter=lambda v: f"{v / 100.0:.2f}",
         )
-        geom_layout.addLayout(self._wrap_slider_row("Nose Sharpness", self.nose_label))
+        self.nose_name_label = QLabel()
+        geom_layout.addLayout(self._wrap_slider_row(self.nose_name_label, self.nose_label))
         geom_layout.addWidget(self.nose_slider)
 
         self.thickness_slider, self.thickness_label = self._make_slider(
@@ -105,7 +114,8 @@ class ControlPanel(QWidget):
             default=52,
             formatter=lambda v: f"{v / 1000.0:.3f}",
         )
-        geom_layout.addLayout(self._wrap_slider_row("Fuselage Thickness", self.thickness_label))
+        self.thickness_name_label = QLabel()
+        geom_layout.addLayout(self._wrap_slider_row(self.thickness_name_label, self.thickness_label))
         geom_layout.addWidget(self.thickness_slider)
 
         self.wing_slider, self.wing_label = self._make_slider(
@@ -115,30 +125,68 @@ class ControlPanel(QWidget):
             default=26,
             formatter=lambda v: f"{v / 100.0:.2f}",
         )
-        geom_layout.addLayout(self._wrap_slider_row("Wing / Fin Span", self.wing_label))
+        self.wing_name_label = QLabel()
+        geom_layout.addLayout(self._wrap_slider_row(self.wing_name_label, self.wing_label))
         geom_layout.addWidget(self.wing_slider)
-        root.addWidget(geom_group)
+        root.addWidget(self.geom_group)
 
         # Action Buttons
-        self.run_button = QPushButton("Run Simulation")
+        self.run_button = QPushButton()
         self.run_button.setObjectName("primaryButton")
         self.run_button.setMinimumHeight(40)
         self.run_button.clicked.connect(self.run_requested.emit)
         root.addWidget(self.run_button)
 
-        self.export_button = QPushButton("Export Report (PNG)")
+        self.export_button = QPushButton()
         self.export_button.setObjectName("secondaryButton")
         self.export_button.setMinimumHeight(36)
         self.export_button.setEnabled(False)
         self.export_button.clicked.connect(self.export_requested.emit)
         root.addWidget(self.export_button)
 
-        hint = QLabel("Tip: Higher Mach and weaker materials increase critical stress hotspots.")
-        hint.setObjectName("subLabel")
-        hint.setWordWrap(True)
-        root.addWidget(hint)
+        self.hint_label = QLabel()
+        self.hint_label.setObjectName("subLabel")
+        self.hint_label.setWordWrap(True)
+        root.addWidget(self.hint_label)
 
         root.addStretch(1)
+        self.set_language(lang)
+
+    def set_language(self, lang: str) -> None:
+        """Update all labels and combo display names to the selected language."""
+        self._lang = lang
+        self.title_label.setText(tr_text(lang, "controls_title"))
+        self.vehicle_group.setTitle(tr_text(lang, "group_vehicle"))
+        self.body_field_label.setText(tr_text(lang, "label_body_type"))
+        self.material_field_label.setText(tr_text(lang, "label_material"))
+        self.flight_group.setTitle(tr_text(lang, "group_flight"))
+        self.mach_name_label.setText(tr_text(lang, "label_mach"))
+        self.aoa_name_label.setText(tr_text(lang, "label_aoa"))
+        self.geom_group.setTitle(tr_text(lang, "group_geom"))
+        self.nose_name_label.setText(tr_text(lang, "label_nose"))
+        self.thickness_name_label.setText(tr_text(lang, "label_thickness"))
+        self.wing_name_label.setText(tr_text(lang, "label_wing"))
+        self.export_button.setText(tr_text(lang, "btn_export"))
+        self.hint_label.setText(tr_text(lang, "controls_hint"))
+
+        for i in range(self.body_combo.count()):
+            bt = str(self.body_combo.itemData(i))
+            self.body_combo.setItemText(i, tr_text(lang, f"body_{bt}"))
+
+        for i in range(self.material_combo.count()):
+            mat = str(self.material_combo.itemData(i))
+            k_val = MATERIALS[mat]["strength_factor"]
+            self.material_combo.setItemText(i, f"{tr_text(lang, f'mat_{mat}')} (k={k_val:.2f})")
+
+        self._refresh_run_button_text()
+
+    def _refresh_run_button_text(self) -> None:
+        if self._model_missing:
+            self.run_button.setText(tr_text(self._lang, "btn_model_missing"))
+        elif self._busy:
+            self.run_button.setText(tr_text(self._lang, "btn_running"))
+        else:
+            self.run_button.setText(tr_text(self._lang, "btn_run"))
 
     @staticmethod
     def _make_slider(
@@ -161,10 +209,9 @@ class ControlPanel(QWidget):
         return slider, value_label
 
     @staticmethod
-    def _wrap_slider_row(title: str, value_label: QLabel) -> QHBoxLayout:
+    def _wrap_slider_row(name_label: QLabel, value_label: QLabel) -> QHBoxLayout:
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
-        name_label = QLabel(title)
         row.addWidget(name_label)
         row.addStretch(1)
         row.addWidget(value_label)
@@ -182,8 +229,14 @@ class ControlPanel(QWidget):
             "wing_span": self.wing_slider.value() / 100.0,
         }
 
+    def set_model_missing(self, missing: bool) -> None:
+        """Disable simulation button when checkpoint weights are unavailable."""
+        self._model_missing = missing
+        self.set_busy(missing, can_export=False)
+
     def set_busy(self, busy: bool, can_export: bool = False) -> None:
         """Toggle interactive buttons while inference runs."""
-        self.run_button.setEnabled(not busy)
-        self.run_button.setText("Running..." if busy else "Run Simulation")
+        self._busy = busy
+        self.run_button.setEnabled(not busy and not self._model_missing)
+        self._refresh_run_button_text()
         self.export_button.setEnabled((not busy) and can_export)

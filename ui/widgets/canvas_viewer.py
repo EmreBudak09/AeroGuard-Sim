@@ -8,13 +8,16 @@ from matplotlib.figure import Figure
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from core.evaluator import EvaluationResult
+from ui.i18n import tr_text
 
 
 class CanvasViewer(QWidget):
     """Displays Body Mask, Pressure, Thermal, and Stress heatmaps in a 2x2 grid."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, lang: str = "en") -> None:
         super().__init__(parent)
+        self._lang = lang
+        self._last_state: tuple[np.ndarray, np.ndarray, EvaluationResult] | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
@@ -34,13 +37,21 @@ class CanvasViewer(QWidget):
         )
         self.show_placeholder()
 
+    def set_language(self, lang: str) -> None:
+        """Re-render titles and legend in the selected language."""
+        self._lang = lang
+        if self._last_state is not None:
+            self.update_results(*self._last_state)
+        else:
+            self.show_placeholder()
+
     def show_placeholder(self) -> None:
         """Render a clean light-themed empty grid before the first run."""
         titles = [
-            "Geometry Mask",
-            "Pressure / Shockwave",
-            "Thermal Load",
-            "Structural Stress & Hotspots",
+            tr_text(self._lang, "plot_mask"),
+            tr_text(self._lang, "plot_pressure"),
+            tr_text(self._lang, "plot_thermal"),
+            tr_text(self._lang, "plot_stress"),
         ]
         for ax, title in zip(self.axes.flat, titles):
             ax.clear()
@@ -49,7 +60,7 @@ class CanvasViewer(QWidget):
             ax.text(
                 0.5,
                 0.5,
-                "Click 'Run Simulation'",
+                tr_text(self._lang, "plot_placeholder"),
                 ha="center",
                 va="center",
                 color="#94a3b8",
@@ -70,6 +81,7 @@ class CanvasViewer(QWidget):
         evaluation: EvaluationResult,
     ) -> None:
         """Render predicted heatmaps and highlight critical stress/thermal hotspots."""
+        self._last_state = (mask, pred_maps, evaluation)
         self.figure.clear()
         self.axes = self.figure.subplots(2, 2)
         self.figure.subplots_adjust(
@@ -82,10 +94,10 @@ class CanvasViewer(QWidget):
         )
 
         panels = [
-            (mask, "Geometry Mask (Air / Solid)", "gray_r", False),
-            (pred_maps[0], "Pressure / Shockwave", "turbo", False),
-            (pred_maps[1], "Thermal Load", "inferno", False),
-            (pred_maps[2], "Structural Stress & Hotspots", "turbo", True),
+            (mask, tr_text(self._lang, "plot_mask"), "gray_r", False),
+            (pred_maps[0], tr_text(self._lang, "plot_pressure"), "turbo", False),
+            (pred_maps[1], tr_text(self._lang, "plot_thermal"), "inferno", False),
+            (pred_maps[2], tr_text(self._lang, "plot_stress"), "turbo", True),
         ]
 
         for ax, (data, title, cmap, show_hotspots) in zip(self.axes.flat, panels):
@@ -106,7 +118,7 @@ class CanvasViewer(QWidget):
                     facecolors="none",
                     edgecolors="#dc2626",
                     linewidths=1.8,
-                    label=f"Hotspots ({evaluation.hotspot_count} px)",
+                    label=tr_text(self._lang, "legend_hotspots", count=evaluation.hotspot_count),
                 )
                 ax.legend(
                     loc="upper right",

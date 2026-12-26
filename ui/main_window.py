@@ -24,6 +24,7 @@ from core.geometry_builder import GeometryBuilder
 from ml.inference import AeroGuardPredictor
 from storage.db_manager import DatabaseManager
 from storage.report_exporter import export_simulation_report
+from ui.i18n import tr_text
 from ui.widgets.canvas_viewer import CanvasViewer
 from ui.widgets.control_panel import ControlPanel
 from ui.widgets.metrics_panel import MetricsPanel
@@ -31,11 +32,11 @@ from ui.workers import SimulationWorker
 
 
 class MainWindow(QMainWindow):
-    """Light-themed AeroGuard-Sim desktop interface with Simulation Room & History."""
+    """Light-themed AeroGuard-Sim desktop interface with live EN/TR language toggle."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("AeroGuard-Sim — Aerodynamic & Structural Stress Simulation Room")
+        self._lang: str = "en"
         self.resize(1380, 840)
 
         self.geometry_builder = GeometryBuilder()
@@ -45,9 +46,11 @@ class MainWindow(QMainWindow):
         self.worker: SimulationWorker | None = None
         self.last_result: dict[str, object] | None = None
         self.last_run_id: int | None = None
+        self._device_label: str | None = None
 
         self._build_ui()
         self._load_predictor()
+        self.apply_language(self._lang)
         self.refresh_history()
 
     def _build_ui(self) -> None:
@@ -61,14 +64,27 @@ class MainWindow(QMainWindow):
         header = QHBoxLayout()
         app_title = QLabel("AeroGuard-Sim")
         app_title.setStyleSheet("font-size: 20px; font-weight: 800; color: #0f172a;")
-        subtitle = QLabel("2D Surrogate Aerodynamic & Structural Stress Room")
-        subtitle.setStyleSheet("font-size: 12.5px; color: #64748b; padding-top: 4px;")
+        self.subtitle_label = QLabel()
+        self.subtitle_label.setStyleSheet("font-size: 12.5px; color: #64748b; padding-top: 4px;")
         header.addWidget(app_title)
         header.addSpacing(8)
-        header.addWidget(subtitle)
+        header.addWidget(self.subtitle_label)
         header.addStretch(1)
 
-        self.device_badge = QLabel("Model: Loading...")
+        # Language Toggle Button (EN / TR)
+        self.lang_toggle_btn = QPushButton("EN | TR")
+        self.lang_toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.lang_toggle_btn.setToolTip("Switch language / Dili değiştir (EN / TR)")
+        self.lang_toggle_btn.setStyleSheet(
+            "QPushButton { background-color: #ffffff; color: #0284c7; border: 1.5px solid #0284c7;"
+            "border-radius: 6px; padding: 4px 12px; font-weight: 800; font-size: 11.5px; }"
+            "QPushButton:hover { background-color: #e0f2fe; }"
+        )
+        self.lang_toggle_btn.clicked.connect(self.toggle_language)
+        header.addWidget(self.lang_toggle_btn)
+        header.addSpacing(6)
+
+        self.device_badge = QLabel()
         self.device_badge.setStyleSheet(
             "background-color: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd;"
             "border-radius: 6px; padding: 4px 10px; font-weight: 700; font-size: 11.5px;"
@@ -78,8 +94,8 @@ class MainWindow(QMainWindow):
 
         # Tabs
         self.tabs = QTabWidget()
-        self.tabs.addTab(self._build_simulation_tab(), "Simulation Room")
-        self.tabs.addTab(self._build_history_tab(), "Run History")
+        self.tabs.addTab(self._build_simulation_tab(), "")
+        self.tabs.addTab(self._build_history_tab(), "")
         main_layout.addWidget(self.tabs, stretch=1)
 
         self.status_bar = QStatusBar()
@@ -91,12 +107,12 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(10)
 
-        self.control_panel = ControlPanel()
+        self.control_panel = ControlPanel(lang=self._lang)
         self.control_panel.run_requested.connect(self.run_simulation)
         self.control_panel.export_requested.connect(self.export_report)
 
-        self.canvas_viewer = CanvasViewer()
-        self.metrics_panel = MetricsPanel()
+        self.canvas_viewer = CanvasViewer(lang=self._lang)
+        self.metrics_panel = MetricsPanel(lang=self._lang)
 
         layout.addWidget(self.control_panel)
         layout.addWidget(self.canvas_viewer, stretch=1)
@@ -110,38 +126,22 @@ class MainWindow(QMainWindow):
         layout.setSpacing(10)
 
         toolbar = QHBoxLayout()
-        info_lbl = QLabel("Persisted SQLite Simulation Runs (data/aeroguard_history.db)")
-        info_lbl.setObjectName("subLabel")
-        toolbar.addWidget(info_lbl)
+        self.history_info_lbl = QLabel()
+        self.history_info_lbl.setObjectName("subLabel")
+        toolbar.addWidget(self.history_info_lbl)
         toolbar.addStretch(1)
 
-        refresh_btn = QPushButton("Refresh")
-        refresh_btn.clicked.connect(self.refresh_history)
-        toolbar.addWidget(refresh_btn)
+        self.refresh_btn = QPushButton()
+        self.refresh_btn.clicked.connect(self.refresh_history)
+        toolbar.addWidget(self.refresh_btn)
 
-        delete_btn = QPushButton("Delete Selected")
-        delete_btn.setObjectName("dangerButton")
-        delete_btn.clicked.connect(self.delete_selected_run)
-        toolbar.addWidget(delete_btn)
+        self.delete_btn = QPushButton()
+        self.delete_btn.setObjectName("dangerButton")
+        self.delete_btn.clicked.connect(self.delete_selected_run)
+        toolbar.addWidget(self.delete_btn)
         layout.addLayout(toolbar)
 
-        headers = [
-            "ID",
-            "Timestamp",
-            "Body Type",
-            "Mach",
-            "AoA (°)",
-            "Material",
-            "Max P",
-            "Max T",
-            "Max S",
-            "Safety %",
-            "Risk",
-            "Latency (ms)",
-            "Report",
-        ]
-        self.history_table = QTableWidget(0, len(headers))
-        self.history_table.setHorizontalHeaderLabels(headers)
+        self.history_table = QTableWidget(0, 13)
         self.history_table.setAlternatingRowColors(True)
         self.history_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.history_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
@@ -152,34 +152,91 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.history_table, stretch=1)
         return tab
 
+    def toggle_language(self) -> None:
+        """Toggle the entire interface between English and Turkish."""
+        next_lang = "tr" if self._lang == "en" else "en"
+        self.apply_language(next_lang)
+
+    def apply_language(self, lang: str) -> None:
+        """Apply the chosen language across all window widgets and tables."""
+        self._lang = lang
+        self.setWindowTitle(tr_text(lang, "window_title"))
+        self.subtitle_label.setText(tr_text(lang, "app_subtitle"))
+        self.lang_toggle_btn.setText("EN • TR" if lang == "en" else "TR • EN")
+
+        self.tabs.setTabText(0, tr_text(lang, "tab_sim"))
+        self.tabs.setTabText(1, tr_text(lang, "tab_history"))
+
+        if self._device_label is not None:
+            self.device_badge.setText(tr_text(lang, "model_ready", device=self._device_label))
+        else:
+            self.device_badge.setText(tr_text(lang, "weights_missing"))
+
+        self.control_panel.set_language(lang)
+        self.canvas_viewer.set_language(lang)
+        self.metrics_panel.set_language(lang)
+
+        self.history_info_lbl.setText(tr_text(lang, "history_info"))
+        self.refresh_btn.setText(tr_text(lang, "btn_refresh"))
+        self.delete_btn.setText(tr_text(lang, "btn_delete"))
+        self.history_table.setHorizontalHeaderLabels(
+            [
+                tr_text(lang, "col_id"),
+                tr_text(lang, "col_timestamp"),
+                tr_text(lang, "col_body"),
+                tr_text(lang, "col_mach"),
+                tr_text(lang, "col_aoa"),
+                tr_text(lang, "col_material"),
+                tr_text(lang, "col_max_p"),
+                tr_text(lang, "col_max_t"),
+                tr_text(lang, "col_max_s"),
+                tr_text(lang, "col_safety"),
+                tr_text(lang, "col_risk"),
+                tr_text(lang, "col_latency"),
+                tr_text(lang, "col_report"),
+            ]
+        )
+        self.refresh_history()
+
+        if self.last_result is not None and self.last_run_id is not None:
+            ev = self.last_result["evaluation"]
+            self.status_bar.showMessage(
+                tr_text(
+                    lang,
+                    "status_completed",
+                    id=self.last_run_id,
+                    ms=float(self.last_result["latency_ms"]),
+                    score=ev.safety_score,
+                    risk=tr_text(lang, f"risk_{ev.risk_level}"),
+                )
+            )
+        elif self._device_label is not None:
+            self.status_bar.showMessage(tr_text(lang, "status_loaded", device=self._device_label))
+
     def _load_predictor(self) -> None:
         try:
             self.predictor = AeroGuardPredictor()
-            dev_label = str(self.predictor.device).upper()
-            self.device_badge.setText(f"Model Ready • {dev_label}")
+            self._device_label = str(self.predictor.device).upper()
             self.device_badge.setStyleSheet(
                 "background-color: #dcfce7; color: #166534; border: 1px solid #86efac;"
                 "border-radius: 6px; padding: 4px 10px; font-weight: 700; font-size: 11.5px;"
             )
-            self.status_bar.showMessage(f"Loaded AeroGuardUNet checkpoint on {dev_label}.")
         except FileNotFoundError as exc:
             self.predictor = None
-            self.device_badge.setText("Weights Missing")
+            self._device_label = None
             self.device_badge.setStyleSheet(
                 "background-color: #fef3c7; color: #92400e; border: 1px solid #fcd34d;"
                 "border-radius: 6px; padding: 4px 10px; font-weight: 700; font-size: 11.5px;"
             )
-            self.control_panel.set_busy(True, can_export=False)
-            self.control_panel.run_button.setText("Model Not Found")
+            self.control_panel.set_model_missing(True)
             self.status_bar.showMessage(str(exc))
 
     def run_simulation(self) -> None:
         if self.predictor is None:
             QMessageBox.warning(
                 self,
-                "Model Weights Missing",
-                "Could not find 'ml/weights/best_aeroguard.pt'.\n\n"
-                "Please run 'python -m ml.train --epochs 25' first.",
+                tr_text(self._lang, "dlg_missing_title"),
+                tr_text(self._lang, "dlg_missing_body"),
             )
             return
         if self.worker is not None and self.worker.isRunning():
@@ -187,7 +244,7 @@ class MainWindow(QMainWindow):
 
         params = self.control_panel.get_params()
         self.control_panel.set_busy(True, can_export=self.last_result is not None)
-        self.status_bar.showMessage("Running AeroGuardUNet inference...")
+        self.status_bar.showMessage(tr_text(self._lang, "status_running"))
 
         self.worker = SimulationWorker(
             predictor=self.predictor,
@@ -229,14 +286,20 @@ class MainWindow(QMainWindow):
         )
         self.refresh_history()
         self.status_bar.showMessage(
-            f"Run #{self.last_run_id} completed in {latency_ms:.2f} ms — "
-            f"Safety Score: {evaluation.safety_score:.1f}% ({evaluation.risk_level})."
+            tr_text(
+                self._lang,
+                "status_completed",
+                id=self.last_run_id,
+                ms=latency_ms,
+                score=evaluation.safety_score,
+                risk=tr_text(self._lang, f"risk_{evaluation.risk_level}"),
+            )
         )
 
     def _on_simulation_failed(self, error_msg: str) -> None:
         self.control_panel.set_busy(False, can_export=self.last_result is not None)
-        self.status_bar.showMessage(f"Simulation failed: {error_msg}")
-        QMessageBox.critical(self, "Simulation Error", error_msg)
+        self.status_bar.showMessage(tr_text(self._lang, "status_failed", error=error_msg))
+        QMessageBox.critical(self, tr_text(self._lang, "dlg_error_title"), error_msg)
 
     def export_report(self) -> None:
         if self.last_result is None:
@@ -255,14 +318,14 @@ class MainWindow(QMainWindow):
             if self.last_run_id is not None:
                 self.db.update_report_path(self.last_run_id, str(report_path.name))
                 self.refresh_history()
-            self.status_bar.showMessage(f"Exported report to {report_path}")
+            self.status_bar.showMessage(tr_text(self._lang, "status_exported", path=report_path))
             QMessageBox.information(
                 self,
-                "Report Exported",
-                f"High-resolution simulation report saved to:\n{report_path}",
+                tr_text(self._lang, "dlg_export_title"),
+                tr_text(self._lang, "dlg_export_body", path=report_path),
             )
         except Exception as exc:
-            QMessageBox.critical(self, "Export Error", str(exc))
+            QMessageBox.critical(self, tr_text(self._lang, "dlg_export_err_title"), str(exc))
 
     def refresh_history(self) -> None:
         runs = self.db.get_recent_runs(limit=50)
@@ -280,29 +343,30 @@ class MainWindow(QMainWindow):
         }
 
         for row_idx, run in enumerate(runs):
+            raw_risk = str(run["risk_level"])
+            raw_body = str(run["body_type"])
+            raw_mat = str(run["material"])
             values = [
                 str(run["id"]),
                 str(run["timestamp"]),
-                str(run["body_type"]).replace("_", " ").title(),
+                tr_text(self._lang, f"body_{raw_body}"),
                 f"{run['mach']:.2f}",
                 f"{run['aoa']:+.1f}",
-                str(run["material"]),
+                tr_text(self._lang, f"mat_{raw_mat}"),
                 f"{run['max_pressure']:.3f}",
                 f"{run['max_thermal']:.3f}",
                 f"{run['max_stress']:.3f}",
                 f"{run['safety_score']:.1f}%",
-                str(run["risk_level"]),
+                tr_text(self._lang, f"risk_{raw_risk}"),
                 f"{run['latency_ms']:.2f}",
                 str(run["report_path"] or "—"),
             ]
             for col_idx, val in enumerate(values):
                 item = QTableWidgetItem(val)
                 item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                if col_idx == 10:  # Risk column badge coloring
-                    risk = str(run["risk_level"])
-                    if risk in risk_bg:
-                        item.setBackground(risk_bg[risk])
-                        item.setForeground(risk_fg[risk])
+                if col_idx == 10 and raw_risk in risk_bg:
+                    item.setBackground(risk_bg[raw_risk])
+                    item.setForeground(risk_fg[raw_risk])
                 self.history_table.setItem(row_idx, col_idx, item)
 
     def delete_selected_run(self) -> None:
@@ -316,4 +380,4 @@ class MainWindow(QMainWindow):
         run_id = int(id_item.text())
         if self.db.delete_run(run_id):
             self.refresh_history()
-            self.status_bar.showMessage(f"Deleted run #{run_id} from history.")
+            self.status_bar.showMessage(tr_text(self._lang, "status_deleted", id=run_id))
