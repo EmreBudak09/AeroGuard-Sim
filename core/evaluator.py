@@ -83,14 +83,14 @@ class CriticalStressEvaluator:
         thermal_threshold = float(np.clip(0.42 + 0.24 * thermal_limit, 0.50, 0.82))
 
         # Combined load index relative to material capabilities
-        mach_factor = 1.0 if mach is None else float(np.clip(0.75 + 0.07 * mach, 0.78, 1.15))
+        mach_factor = 1.0 if mach is None else float(np.clip(0.80 + 0.05 * mach, 0.82, 1.08))
         stress_ratio = (max_stress / max(stress_threshold, 1e-4)) * 0.62
         thermal_ratio = (max_thermal / max(thermal_threshold, 1e-4)) * 0.28 * mach_factor
         pressure_ratio = max_pressure * 0.10
         load_index = stress_ratio + thermal_ratio + pressure_ratio
 
-        # Map load index smoothly to 0-100% safety score
-        safety_score = float(np.clip(100.0 * (1.28 - 0.82 * load_index), 0.0, 100.0))
+        # Map load index smoothly to 0-100% safety score (avoids pinning low Mach at 100%)
+        safety_score = float(np.clip(100.0 * (1.12 - 0.72 * load_index), 0.0, 100.0))
 
         # Detect hotspots inside solid body exceeding stress or thermal threshold
         critical_mask = body & ((stress >= stress_threshold) | (thermal >= thermal_threshold))

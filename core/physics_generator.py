@@ -14,14 +14,16 @@ from scipy.ndimage import distance_transform_edt, gaussian_filter, sobel
 from config.settings import AOA_RANGE, MACH_RANGE, MATERIAL_STRENGTH_RANGE
 
 
-def _normalize_field(field: np.ndarray) -> np.ndarray:
-    """Safely normalize an array to ``[0.0, 1.0]`` as ``float32``."""
-    arr = np.asarray(field, dtype=np.float32)
-    f_min = float(arr.min())
-    f_max = float(arr.max())
-    if f_max - f_min < 1e-8:
-        return np.zeros_like(arr, dtype=np.float32)
-    return ((arr - f_min) / (f_max - f_min)).astype(np.float32)
+# Global physics-based reference scales (shared across all samples so Mach,
+# AoA, and material strength produce true absolute magnitude changes).
+_PRESSURE_GLOBAL_SCALE: float = 1.65
+_THERMAL_GLOBAL_SCALE: float = 1.32
+_STRESS_GLOBAL_SCALE: float = 1.05
+
+
+def _clip_unit(field: np.ndarray) -> np.ndarray:
+    """Clip a field strictly into ``[0.0, 1.0]`` without per-sample rescaling."""
+    return np.clip(np.asarray(field, dtype=np.float32), 0.0, 1.0).astype(np.float32)
 
 
 def _normalize_scalar(value: float, bounds: tuple[float, float]) -> float:
@@ -151,7 +153,8 @@ class PhysicsGenerator:
             pressure_map=pressure_map,
             thermal_map=thermal_map,
             material_strength=mat_c,
-            mach_norm=mach_norm,
+            mach=mach_c,
+            aoa_rad=aoa_rad,
         )
 
         # Assemble input tensor X: (4, H, W)
@@ -213,16 +216,18 @@ class PhysicsGenerator:
         shock_strength = np.clip((mach - 0.8) / 1.4, 0.0, 1.0) * (0.45 + 0.55 * mach_norm)
         bow_shock = shock_strength * shock_band * downstream_mask * downstream_fade
 
-        # Mild wake low-pressure attenuation; keep solid interior attenuated
-        raw_pressure = (
-            (0.45 + 0.55 * mach_norm) * stagnation
-            + (0.55 + 0.70 * mach_norm) * surface_pressure
-            + 0.75 * bow_shock
+        # Global dynamic-pressure / compressibility scaling (M^1.35 + AoA load)
+        aoa_factor = 1.0 + 0.18 * (abs(np.sin(aoa_rad)) / np.sin(np.deg2rad(15.0)))
+        mach_pressure = (0.10 + 0.90 * ((mach / 5.0) ** 1.35)) * aoa_factor
+
+        # Combine aerodynamic contributions with global reference scaling
+        raw_pressure = mach_pressure * (
+            0.85 * stagnation + 0.72 * surface_pressure + 0.65 * bow_shock
         )
         raw_pressure = gaussian_filter(raw_pressure, sigma=1.1)
         # Keep slight footprint on the body skin while emphasizing exterior field
-        skin_mask = 1.0 - 0.82 * body
-        return _normalize_field(raw_pressure * skin_mask)
+        skin_mask = 1.0 - 0.80 * body
+        return _clip_unit((raw_pressure * skin_mask) / _PRESSURE_GLOBAL_SCALE)
 
     def _compute_thermal_map(
         self,
@@ -235,15 +240,15 @@ class PhysicsGenerator:
         mach: float,
         mach_norm: float,
     ) -> np.ndarray:
-        """Compute normalized aerodynamic heating peaking at nose and leading edges."""
-        # Stagnation heating increases sharply with Mach number (proxy ~ M^2)
-        mach_heat = 0.18 + 0.82 * ((mach / 5.0) ** 1.6)
+        """Compute globally scaled aerodynamic heating peaking at nose and leading edges."""
+        # Stagnation heating scales sharply with Mach number (proxy ~ M^1.65)
+        mach_heat = 0.08 + 0.92 * ((mach / 5.0) ** 1.65)
 
         # Focused nose-tip thermal plume
         nose_heat = np.exp(-(nose_dist**2) / (2.0 * (6.2 + 2.2 * mach_norm) ** 2))
 
         # Leading-edge and windward boundary-layer heating
-        edge_heat = (0.65 * leading_edge + 0.45 * windward)
+        edge_heat = 0.65 * leading_edge + 0.45 * windward
         boundary_band = np.exp(-dist_out / 3.4) * np.exp(-dist_in / 4.2)
         leading_thermal = gaussian_filter(edge_heat * boundary_band, sigma=1.6)
 
@@ -251,10 +256,10 @@ class PhysicsGenerator:
         skin_glow = np.exp(-dist_out / 2.6) * np.exp(-dist_in / 2.8)
 
         raw_thermal = mach_heat * (
-            1.35 * nose_heat + 1.15 * leading_thermal + 0.18 * skin_glow
+            1.15 * nose_heat + 0.95 * leading_thermal + 0.16 * skin_glow
         )
         raw_thermal = gaussian_filter(raw_thermal, sigma=1.0)
-        return _normalize_field(raw_thermal)
+        return _clip_unit(raw_thermal / _THERMAL_GLOBAL_SCALE)
 
     def _compute_stress_map(
         self,
@@ -263,36 +268,34 @@ class PhysicsGenerator:
         pressure_map: np.ndarray,
         thermal_map: np.ndarray,
         material_strength: float,
-        mach_norm: float,
+        mach: float,
+        aoa_rad: float,
     ) -> np.ndarray:
-        """Compute normalized internal structural stress scaled inversely by strength."""
-        # Transmit exterior aerodynamic pressure load slightly inward into the skin
+        """Compute globally scaled internal structural stress inversely proportional to strength."""
+        # Transmit exterior aerodynamic pressure & thermal loads inward into the skin
         coupled_pressure = gaussian_filter(pressure_map, sigma=3.0)
         coupled_thermal = gaussian_filter(thermal_map, sigma=2.2)
 
         # Detect wing-body junctions / concave corners using local smoothing contrast
         wide_blur = gaussian_filter(body, sigma=4.2)
         narrow_blur = gaussian_filter(body, sigma=1.2)
-        # Concave junctions have high surrounding solid fraction compared to narrow ridge
-        junction_proxy = np.clip((wide_blur - 0.55 * narrow_blur), 0.0, 1.0) * body
+        junction_proxy = np.clip(wide_blur - 0.55 * narrow_blur, 0.0, 1.0) * body
         junction_stress = gaussian_filter(junction_proxy, sigma=2.0)
 
+        # Scale bending/junction load with flight dynamic pressure and AoA
+        aoa_norm = abs(np.sin(aoa_rad)) / np.sin(np.deg2rad(15.0))
+        load_factor = (0.28 + 0.72 * ((mach / 5.0) ** 1.3)) * (1.0 + 0.30 * aoa_norm)
+
         # Internal skin concentration (shell bending peaks near outer surface & roots)
-        skin_factor = 0.50 + 0.50 * np.exp(-dist_in / 3.5)
+        skin_factor = 0.55 + 0.45 * np.exp(-dist_in / 3.5)
 
         raw_stress = (
-            (0.45 + 0.45 * mach_norm) * coupled_pressure * skin_factor
-            + 0.42 * coupled_thermal
-            + 0.65 * junction_stress
+            0.78 * coupled_pressure * skin_factor
+            + 0.58 * coupled_thermal
+            + 0.52 * junction_stress * load_factor
         )
-        # Scale inversely by material strength factor (weaker material => higher stress ratio)
+        # Scale strictly inversely by material strength factor (no per-sample peak division)
         raw_stress = (raw_stress / max(material_strength, 0.25)) * body
         raw_stress = gaussian_filter(raw_stress, sigma=1.0) * body
 
-        # Normalize against a robust upper scale so material differences remain visible
-        peak = float(raw_stress.max())
-        if peak < 1e-8:
-            return np.zeros_like(body, dtype=np.float32)
-        # Blend absolute and relative scaling so output stays in [0, 1]
-        norm_stress = np.clip(raw_stress / max(peak, 0.35), 0.0, 1.0)
-        return (norm_stress * body).astype(np.float32)
+        return _clip_unit((raw_stress / _STRESS_GLOBAL_SCALE) * body)
