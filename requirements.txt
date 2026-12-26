@@ -7,3 +7,6 @@ tqdm>=4.66
 
 # Phase 2 dependencies (Deep Learning Surrogate)
 torch>=2.2
+
+# Phase 3 dependencies (Desktop Simulation Room UI)
+PySide6>=6.6

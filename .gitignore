@@ -19,6 +19,10 @@ data/synthetic/*.npz
 *.ckpt
 *.onnx
 
+# Local SQLite database & generated user reports
+data/*.db
+data/exports/report_*.png
+
 # Track README preview exports explicitly
 !data/exports/
 !data/exports/sample_preview.png

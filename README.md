@@ -1,12 +1,12 @@
 # AeroGuard-Sim
 
-**AeroGuard-Sim** is a deep learning-based 2D jet and rocket aerodynamic & structural stress simulation room. The project is designed as a modular multi-phase engineering pipeline that synthesizes parametric aerospace flight scenarios, trains a fast neural surrogate model to predict pressure, thermal, and structural stress fields, and presents interactive real-time diagnostics in a desktop GUI.
+**AeroGuard-Sim** is a deep learning-based 2D jet and rocket aerodynamic & structural stress simulation room. The project combines a parametric synthetic physics factory, a CUDA-trained PyTorch U-Net surrogate model, and a clean light-themed PySide6 desktop GUI for real-time stress evaluation, SQLite run tracking, and report export.
 
 ![AeroGuard-Sim Synthetic Sample Preview](data/exports/sample_preview.png)
 
 ---
 
-## Project Status: Phase 2 Complete
+## Project Status: Phase 3 Complete
 
 - [x] **Phase 1 — Data Factory & Core Physics Heuristics**
   - Centralized configuration and material library (`config/settings.py`)
@@ -18,9 +18,11 @@
   - Lightweight 4-level 2D U-Net surrogate (`AeroGuardUNet`, ~7.76M params) tailored for `128 × 128` grids (`ml/model_unet.py`)
   - Mixed-precision (AMP) CUDA training pipeline with `AdamW`, `ReduceLROnPlateau`, and combined MSE + L1 loss (`ml/train.py`)
   - Reusable low-latency inference engine (`AeroGuardPredictor`, `ml/inference.py`)
-- [ ] **Phase 3 — Interactive Simulation Room UI (Planned)**
-  - PySide6 desktop interface with live Mach, Angle of Attack, material, and geometry controls
-  - Real-time heatmap rendering and structural margin warnings
+- [x] **Phase 3 — Light-Themed PySide6 Simulation Room UI**
+  - Material-aware critical stress evaluator & hotspot detector (`core/evaluator.py`)
+  - SQLite persistence manager for simulation run history (`storage/db_manager.py`)
+  - High-resolution light-themed PNG report exporter (`storage/report_exporter.py`)
+  - High-contrast light-themed PySide6 desktop app with non-blocking `QThread` inference, interactive 2×2 heatmap viewer, safety diagnostics card, and Run History tab (`ui/`, `main.py`)
 
 ---
 
@@ -49,35 +51,38 @@ Trained on an **NVIDIA GeForce RTX 4060 Laptop GPU (8 GB VRAM)** with `torch 2.6
 
 ---
 
+## Desktop Application (Phase 3)
+
+Launch the light-themed Simulation Room with:
+
+```bash
+python main.py
+```
+
+Key features:
+- **Simulation Room tab**
+  - **Left Control Panel:** Select airframe type (`rocket`, `delta_jet`, `swept_jet`), material (`Aluminum`, `Titanium`, `Carbon Composite`), Mach (`0.50–5.00`), Angle of Attack (`-15°` to `+15°`), and nose/thickness/wing geometry sliders.
+  - **Center 2×2 Heatmap Viewer:** Live Geometry Mask, Pressure/Shockwave (`turbo`), Thermal Load (`inferno`), and Structural Stress (`turbo`) with red hotspot markers.
+  - **Right Diagnostics Panel:** Structural Safety Score (`0–100%`), Risk badge (`LOW` / `MODERATE` / `CRITICAL`), peak metrics, critical pixel count, engineering alerts, and inference latency (`ms`).
+- **Run History tab**
+  - SQLite-backed table (`data/aeroguard_history.db`) with risk-colored badges, refresh, and delete controls.
+- **High-Res Report Export**
+  - Saves publication-ready PNG reports to `data/exports/report_<timestamp>.png`.
+
+*(Tip: Add a live screenshot of the running UI here at `data/exports/ui_screenshot.png` after your first session.)*
+
+---
+
 ## Multi-Layer Architecture
 
 ```mermaid
 flowchart LR
-    A["Config Layer<br/>(config/settings.py)"] --> B["Geometry Builder<br/>(core/geometry_builder.py)"]
-    B --> C["Synthetic Physics Engine<br/>(core/physics_generator.py)"]
-    C --> D["Dataset Archive<br/>(data/synthetic/*.npz)"]
-    D --> E["Phase 2: AeroGuardUNet<br/>(ml/train.py & inference.py)"]
-    E --> F["Phase 3: PySide6 Simulation Room<br/>(Planned)"]
+    A["Config Layer<br/>(config/settings.py)"] --> B["Geometry & Physics<br/>(core/)"]
+    B --> C["PyTorch Surrogate<br/>(ml/model_unet.py & inference.py)"]
+    C --> D["Critical Evaluator<br/>(core/evaluator.py)"]
+    D --> E["Storage & Reports<br/>(storage/)"]
+    D --> F["PySide6 Light UI<br/>(ui/ & main.py)"]
 ```
-
----
-
-## Tensor Specification
-
-Each generated scenario produces two `float32` tensors at resolution `128 × 128`:
-
-| Tensor | Shape | Channels | Description |
-| --- | --- | --- | --- |
-| `X` (Input) | `(4, 128, 128)` | `0`: Body Mask<br/>`1`: Normalized Mach<br/>`2`: Normalized AoA<br/>`3`: Normalized Material Strength | `mask ∈ {0, 1}`; Mach `[0.5, 5.0]`, AoA `[-15°, +15°]`, and material strength `[0.5, 1.5]` scaled to `[0.0, 1.0]` |
-| `Y` (Target) | `(3, 128, 128)` | `0`: `pressure_map`<br/>`1`: `thermal_map`<br/>`2`: `stress_map` | Normalized `[0.0, 1.0]` aerodynamic pressure/shockwave, aerodynamic heating, and internal structural stress fields |
-
-### Included Material Profiles
-
-| Material | Strength Factor | Thermal Limit | Max Service Temp (K) | Density (kg/m³) |
-| --- | :---: | :---: | :---: | :---: |
-| Aluminum | `0.65` | `0.55` | `500` | `2700` |
-| Titanium | `1.15` | `1.10` | `900` | `4500` |
-| Carbon Composite | `1.40` | `1.35` | `1400` | `1600` |
 
 ---
 
@@ -91,29 +96,45 @@ AeroGuard-Sim/
 ├── core/
 │   ├── __init__.py
 │   ├── geometry_builder.py
-│   └── physics_generator.py
+│   ├── physics_generator.py
+│   └── evaluator.py
 ├── ml/
 │   ├── __init__.py
 │   ├── dataset.py
 │   ├── model_unet.py
 │   ├── train.py
 │   ├── inference.py
-│   └── weights/             # Local checkpoints (*.pt ignored by Git)
+│   └── weights/                 # Local checkpoints (*.pt ignored by Git)
+├── storage/
+│   ├── __init__.py
+│   ├── db_manager.py
+│   └── report_exporter.py
+├── ui/
+│   ├── __init__.py
+│   ├── theme.py
+│   ├── workers.py
+│   ├── main_window.py
+│   └── widgets/
+│       ├── __init__.py
+│       ├── control_panel.py
+│       ├── canvas_viewer.py
+│       └── metrics_panel.py
 ├── data/
-│   ├── synthetic/           # Local compressed datasets (*.npz ignored by Git)
+│   ├── synthetic/               # Local datasets (*.npz ignored by Git)
 │   └── exports/
 │       ├── sample_preview.png
 │       ├── training_curve.png
 │       └── prediction_preview.png
-├── .gitignore
-├── README.md
+├── main.py
 ├── generate_dataset.py
-└── requirements.txt
+├── requirements.txt
+├── .gitignore
+└── README.md
 ```
 
 ---
 
-## Setup & Usage
+## Full Setup & Workflow
 
 1. **Create a virtual environment and install dependencies:**
    ```bash
@@ -127,24 +148,19 @@ AeroGuard-Sim/
    ```
    > For NVIDIA CUDA GPU acceleration, install the matching CUDA build of PyTorch (e.g., `pip install torch --index-url https://download.pytorch.org/whl/cu124`).
 
-2. **Phase 1 — Generate the synthetic dataset (default: 2000 samples):**
+2. **Phase 1 — Generate synthetic dataset (default: 2000 samples):**
    ```bash
    python generate_dataset.py
    ```
-   Optional flags: `python generate_dataset.py --num-samples 500 --seed 123`
 
-3. **Phase 2 — Train the PyTorch U-Net surrogate model:**
+3. **Phase 2 — Train the U-Net surrogate model:**
    ```bash
    python -m ml.train --epochs 25 --batch-size 32
    ```
-   Saves the best checkpoint to `ml/weights/best_aeroguard.pt` and exports `training_curve.png` and `prediction_preview.png` to `data/exports/`.
 
-4. **Run single-sample inference:**
-   ```python
-   from ml.inference import AeroGuardPredictor
-
-   predictor = AeroGuardPredictor()
-   pred_maps, latency_ms = predictor.predict(x_tensor)  # pred_maps: (3, 128, 128)
+4. **Phase 3 — Launch the Simulation Room GUI:**
+   ```bash
+   python main.py
    ```
 
 ---
