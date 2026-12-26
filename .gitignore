@@ -28,6 +28,9 @@ data/exports/report_*.png
 !data/exports/sample_preview.png
 !data/exports/training_curve.png
 !data/exports/prediction_preview.png
+!data/exports/ui_simulation_en.png
+!data/exports/ui_simulation_tr.png
+!data/exports/ui_history.png
 
 # Keep weights directory out of git
 ml/weights/*.pt

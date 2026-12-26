@@ -73,7 +73,19 @@ Key features:
 - **High-Res Report Export**
   - Saves publication-ready PNG reports to `data/exports/report_<timestamp>.png`.
 
-*(Tip: Add a live screenshot of the running UI here at `data/exports/ui_screenshot.png` after your first session.)*
+### Live Application Screenshots
+
+**Simulation Room (English — Sea-Level Mach 4.80, Aluminum → `CRITICAL`)**
+
+![AeroGuard-Sim Simulation Room EN](data/exports/ui_simulation_en.png)
+
+**Simulation Room (Turkish — 38 km High-Altitude Mach 4.80, Titanium → `LOW`)**
+
+![AeroGuard-Sim Simulation Room TR](data/exports/ui_simulation_tr.png)
+
+**Run History Tab (SQLite Persistence with Altitude & Risk Badges)**
+
+![AeroGuard-Sim Run History](data/exports/ui_history.png)
 
 ---
 
