@@ -11,7 +11,13 @@ from __future__ import annotations
 import numpy as np
 from scipy.ndimage import distance_transform_edt, gaussian_filter, sobel
 
-from config.settings import AOA_RANGE, MACH_RANGE, MATERIAL_STRENGTH_RANGE
+from config.settings import (
+    ALTITUDE_RANGE,
+    AOA_RANGE,
+    MACH_RANGE,
+    MATERIAL_STRENGTH_RANGE,
+    SCALE_HEIGHT_KM,
+)
 
 
 # Global physics-based reference scales (shared across all samples so Mach,
@@ -35,11 +41,12 @@ def _normalize_scalar(value: float, bounds: tuple[float, float]) -> float:
 class PhysicsGenerator:
     """Generates normalized input/target tensors for aerodynamic surrogate modeling.
 
-    Input tensor ``X`` has shape ``(4, H, W)`` (``float32``):
+    Input tensor ``X`` has shape ``(5, H, W)`` (``float32``):
         - ``X[0]``: Binary body mask (``0.0`` air, ``1.0`` solid body)
         - ``X[1]``: Normalized Mach number channel
         - ``X[2]``: Normalized Angle of Attack (AoA) channel
         - ``X[3]``: Normalized material strength factor channel
+        - ``X[4]``: Normalized altitude channel (``0.0``–``50.0`` km)
 
     Target tensor ``Y`` has shape ``(3, H, W)`` (``float32``), each in ``[0.0, 1.0]``:
         - ``Y[0]``: ``pressure_map`` (stagnation + windward + bow shockwave envelope)
@@ -54,6 +61,7 @@ class PhysicsGenerator:
         mach: float,
         aoa_deg: float,
         material_strength: float,
+        altitude_km: float = 0.0,
     ) -> tuple[np.ndarray, np.ndarray]:
         """Compute input tensor ``X`` and target heatmaps ``Y`` for one scenario.
 
@@ -62,9 +70,10 @@ class PhysicsGenerator:
             mach: Freestream Mach number (expected in ``[0.5, 5.0]``).
             aoa_deg: Angle of attack in degrees (expected in ``[-15.0, 15.0]``).
             material_strength: Relative strength factor (expected in ``[0.5, 1.5]``).
+            altitude_km: Flight altitude in km (expected in ``[0.0, 50.0]``).
 
         Returns:
-            Tuple ``(X, Y)`` with shapes ``(4, H, W)`` and ``(3, H, W)``, dtype ``float32``.
+            Tuple ``(X, Y)`` with shapes ``(5, H, W)`` and ``(3, H, W)``, dtype ``float32``.
         """
         body = (np.asarray(mask) > 0).astype(np.float32)
         if body.ndim != 2:
@@ -76,10 +85,19 @@ class PhysicsGenerator:
         mach_c = float(np.clip(mach, *MACH_RANGE))
         aoa_c = float(np.clip(aoa_deg, *AOA_RANGE))
         mat_c = float(np.clip(material_strength, *MATERIAL_STRENGTH_RANGE))
+        alt_c = float(np.clip(altitude_km, *ALTITUDE_RANGE))
 
         mach_norm = _normalize_scalar(mach_c, MACH_RANGE)
         aoa_norm = _normalize_scalar(aoa_c, AOA_RANGE)
         mat_norm = _normalize_scalar(mat_c, MATERIAL_STRENGTH_RANGE)
+        alt_norm = _normalize_scalar(alt_c, ALTITUDE_RANGE)
+
+        # Standard exponential atmosphere density ratio: rho / rho_0 = exp(-h / H)
+        density_factor = float(np.exp(-alt_c / SCALE_HEIGHT_KM))
+        # Aerodynamic pressure scales strongly with density (smooth floor keeps thin-air structure visible)
+        pressure_density_scale = 0.08 + 0.92 * (density_factor ** 0.55)
+        # Convective stagnation heating scales ~ sqrt(rho) (Sutton-Graves approximation)
+        thermal_density_scale = 0.14 + 0.86 * (density_factor ** 0.45)
 
         # Coordinate grids
         yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
@@ -114,7 +132,7 @@ class PhysicsGenerator:
         nose_dist = np.sqrt((xx - nose_x) ** 2 + (yy - nose_y) ** 2)
 
         # ------------------------------------------------------------------
-        # 1. Pressure / Shockwave Map
+        # 1. Pressure / Shockwave Map (scaled by atmospheric density)
         # ------------------------------------------------------------------
         pressure_map = self._compute_pressure_map(
             body=body,
@@ -128,10 +146,11 @@ class PhysicsGenerator:
             mach=mach_c,
             mach_norm=mach_norm,
             aoa_rad=aoa_rad,
+            density_scale=pressure_density_scale,
         )
 
         # ------------------------------------------------------------------
-        # 2. Aerodynamic Thermal Map
+        # 2. Aerodynamic Thermal Map (Sutton-Graves density scaling)
         # ------------------------------------------------------------------
         thermal_map = self._compute_thermal_map(
             body=body,
@@ -142,6 +161,7 @@ class PhysicsGenerator:
             nose_dist=nose_dist,
             mach=mach_c,
             mach_norm=mach_norm,
+            density_scale=thermal_density_scale,
         )
 
         # ------------------------------------------------------------------
@@ -155,15 +175,17 @@ class PhysicsGenerator:
             material_strength=mat_c,
             mach=mach_c,
             aoa_rad=aoa_rad,
+            density_scale=pressure_density_scale,
         )
 
-        # Assemble input tensor X: (4, H, W)
+        # Assemble input tensor X: (5, H, W)
         x_tensor = np.stack(
             [
                 body,
                 np.full((h, w), mach_norm, dtype=np.float32),
                 np.full((h, w), aoa_norm, dtype=np.float32),
                 np.full((h, w), mat_norm, dtype=np.float32),
+                np.full((h, w), alt_norm, dtype=np.float32),
             ],
             axis=0,
         ).astype(np.float32)
@@ -188,6 +210,7 @@ class PhysicsGenerator:
         mach: float,
         mach_norm: float,
         aoa_rad: float,
+        density_scale: float,
     ) -> np.ndarray:
         """Compute normalized aerodynamic pressure and bow-shock concentration."""
         # Near-wall surface pressure envelope driven by windward inclination
@@ -218,7 +241,7 @@ class PhysicsGenerator:
 
         # Global dynamic-pressure / compressibility scaling (M^1.35 + AoA load)
         aoa_factor = 1.0 + 0.18 * (abs(np.sin(aoa_rad)) / np.sin(np.deg2rad(15.0)))
-        mach_pressure = (0.10 + 0.90 * ((mach / 5.0) ** 1.35)) * aoa_factor
+        mach_pressure = (0.10 + 0.90 * ((mach / 5.0) ** 1.35)) * aoa_factor * density_scale
 
         # Combine aerodynamic contributions with global reference scaling
         raw_pressure = mach_pressure * (
@@ -239,10 +262,11 @@ class PhysicsGenerator:
         nose_dist: np.ndarray,
         mach: float,
         mach_norm: float,
+        density_scale: float,
     ) -> np.ndarray:
         """Compute globally scaled aerodynamic heating peaking at nose and leading edges."""
-        # Stagnation heating scales sharply with Mach number (proxy ~ M^1.65)
-        mach_heat = 0.08 + 0.92 * ((mach / 5.0) ** 1.65)
+        # Stagnation heating scales sharply with Mach number (proxy ~ M^1.65) and sqrt(rho)
+        mach_heat = (0.08 + 0.92 * ((mach / 5.0) ** 1.65)) * density_scale
 
         # Focused nose-tip thermal plume
         nose_heat = np.exp(-(nose_dist**2) / (2.0 * (6.2 + 2.2 * mach_norm) ** 2))
@@ -270,6 +294,7 @@ class PhysicsGenerator:
         material_strength: float,
         mach: float,
         aoa_rad: float,
+        density_scale: float,
     ) -> np.ndarray:
         """Compute globally scaled internal structural stress inversely proportional to strength."""
         # Transmit exterior aerodynamic pressure & thermal loads inward into the skin
@@ -282,9 +307,13 @@ class PhysicsGenerator:
         junction_proxy = np.clip(wide_blur - 0.55 * narrow_blur, 0.0, 1.0) * body
         junction_stress = gaussian_filter(junction_proxy, sigma=2.0)
 
-        # Scale bending/junction load with flight dynamic pressure and AoA
+        # Scale bending/junction load with flight dynamic pressure, AoA, and density
         aoa_norm = abs(np.sin(aoa_rad)) / np.sin(np.deg2rad(15.0))
-        load_factor = (0.28 + 0.72 * ((mach / 5.0) ** 1.3)) * (1.0 + 0.30 * aoa_norm)
+        load_factor = (
+            (0.28 + 0.72 * ((mach / 5.0) ** 1.3))
+            * (1.0 + 0.30 * aoa_norm)
+            * density_scale
+        )
 
         # Internal skin concentration (shell bending peaks near outer surface & roots)
         skin_factor = 0.55 + 0.45 * np.exp(-dist_in / 3.5)

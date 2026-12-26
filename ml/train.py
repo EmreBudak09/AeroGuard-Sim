@@ -215,8 +215,9 @@ def train(
         f"(train={len(train_loader.dataset)}, val={len(val_loader.dataset)}, batch_size={batch_size})"
     )
 
-    model = AeroGuardUNet(in_channels=4, out_channels=3, base_channels=32).to(device)
-    print(f"[AeroGuard-Sim] AeroGuardUNet trainable parameters: {model.count_parameters():,}")
+    in_channels = int(full_dataset.x.shape[1])
+    model = AeroGuardUNet(in_channels=in_channels, out_channels=3, base_channels=32).to(device)
+    print(f"[AeroGuard-Sim] AeroGuardUNet (in_channels={in_channels}) trainable parameters: {model.count_parameters():,}")
 
     criterion = CombinedFieldLoss(l1_weight=l1_weight)
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
@@ -284,6 +285,7 @@ def train(
                     "val_loss": best_val_loss,
                     "val_mae": epoch_val_mae,
                     "base_channels": 32,
+                    "in_channels": in_channels,
                 },
                 checkpoint_path,
             )

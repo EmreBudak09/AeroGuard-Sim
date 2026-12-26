@@ -24,6 +24,12 @@ MACH_RANGE: tuple[float, float] = (0.5, 5.0)
 AOA_RANGE: tuple[float, float] = (-15.0, 15.0)  # Degrees
 MATERIAL_STRENGTH_RANGE: tuple[float, float] = (0.5, 1.5)
 
+# Exponential Atmosphere Parameters (rho / rho_0 = exp(-h / H))
+ALTITUDE_MIN_KM: float = 0.0
+ALTITUDE_MAX_KM: float = 50.0
+SCALE_HEIGHT_KM: float = 8.5
+ALTITUDE_RANGE: tuple[float, float] = (ALTITUDE_MIN_KM, ALTITUDE_MAX_KM)
+
 # ---------------------------------------------------------------------------
 # Material Property Coefficients
 # - strength_factor: relative structural yield/strength multiplier (0.5 - 1.5)

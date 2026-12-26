@@ -16,6 +16,7 @@ import numpy as np
 from tqdm import tqdm
 
 from config.settings import (
+    ALTITUDE_RANGE,
     AOA_RANGE,
     BODY_TYPES,
     DATASET_PATH,
@@ -62,7 +63,7 @@ def save_preview_image(
         panels = [x_tensor[0], y_tensor[0], y_tensor[1], y_tensor[2]]
         label = (
             f"{str(sample['body_type']).replace('_', ' ').title()}\n"
-            f"M={sample['mach']:.2f} | AoA={sample['aoa']:+.1f}°\n"
+            f"M={sample['mach']:.2f} | AoA={sample['aoa']:+.1f}° | {sample['altitude_km']:.1f} km\n"
             f"{sample['material']} (k={sample['strength']:.2f})"
         )
 
@@ -122,17 +123,18 @@ def generate_dataset(
 
     material_names_list = list(MATERIALS.keys())
 
-    x_data = np.empty((num_samples, 4, GRID_SIZE, GRID_SIZE), dtype=np.float32)
+    x_data = np.empty((num_samples, 5, GRID_SIZE, GRID_SIZE), dtype=np.float32)
     y_data = np.empty((num_samples, 3, GRID_SIZE, GRID_SIZE), dtype=np.float32)
     mach_arr = np.empty(num_samples, dtype=np.float32)
     aoa_arr = np.empty(num_samples, dtype=np.float32)
     strength_arr = np.empty(num_samples, dtype=np.float32)
+    altitude_arr = np.empty(num_samples, dtype=np.float32)
     body_types_arr: list[str] = []
     material_labels_arr: list[str] = []
 
     preview_by_type: dict[str, dict[str, object]] = {}
 
-    print(f"[AeroGuard-Sim] Generating {num_samples} synthetic samples ({GRID_SIZE}x{GRID_SIZE})...")
+    print(f"[AeroGuard-Sim] Generating {num_samples} synthetic samples ({GRID_SIZE}x{GRID_SIZE}, 5-ch input)...")
     for idx in tqdm(range(num_samples), desc="Synthesizing dataset", unit="sample"):
         # Cycle evenly through archetypes for balanced representation
         body_type = BODY_TYPES[idx % len(BODY_TYPES)]
@@ -140,6 +142,7 @@ def generate_dataset(
 
         mach = float(rng.uniform(*MACH_RANGE))
         aoa = float(rng.uniform(*AOA_RANGE))
+        altitude_km = float(rng.uniform(*ALTITUDE_RANGE))
 
         material_name = str(rng.choice(material_names_list))
         base_strength = MATERIALS[material_name]["strength_factor"]
@@ -150,6 +153,7 @@ def generate_dataset(
             mach=mach,
             aoa_deg=aoa,
             material_strength=strength,
+            altitude_km=altitude_km,
         )
 
         x_data[idx] = x_tensor
@@ -157,26 +161,29 @@ def generate_dataset(
         mach_arr[idx] = mach
         aoa_arr[idx] = aoa
         strength_arr[idx] = strength
+        altitude_arr[idx] = altitude_km
         body_types_arr.append(body_type)
         material_labels_arr.append(material_name)
 
-        # Capture visually dramatic high-Mach representative samples for each archetype
-        if body_type not in preview_by_type or (mach > 2.6 and abs(aoa) > 6.0):
+        # Capture visually distinct high-Mach / moderate-to-low altitude previews
+        if body_type not in preview_by_type or (mach > 2.8 and altitude_km < 18.0 and abs(aoa) > 5.0):
             if body_type not in preview_by_type:
                 preview_by_type[body_type] = {
                     "body_type": body_type,
                     "mach": mach,
                     "aoa": aoa,
+                    "altitude_km": altitude_km,
                     "material": material_name,
                     "strength": strength,
                     "x": x_tensor.copy(),
                     "y": y_tensor.copy(),
                 }
-            elif float(preview_by_type[body_type]["mach"]) < 2.6:
+            elif float(preview_by_type[body_type]["mach"]) < 2.8 or float(preview_by_type[body_type]["altitude_km"]) > 18.0:
                 preview_by_type[body_type] = {
                     "body_type": body_type,
                     "mach": mach,
                     "aoa": aoa,
+                    "altitude_km": altitude_km,
                     "material": material_name,
                     "strength": strength,
                     "x": x_tensor.copy(),
@@ -192,6 +199,7 @@ def generate_dataset(
         mach=mach_arr,
         aoa=aoa_arr,
         material_strength=strength_arr,
+        altitude_km=altitude_arr,
         body_types=np.array(body_types_arr),
         material_names=np.array(material_labels_arr),
     )

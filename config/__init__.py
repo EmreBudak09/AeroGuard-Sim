@@ -1,6 +1,9 @@
 """Configuration package for AeroGuard-Sim."""
 
 from config.settings import (
+    ALTITUDE_MAX_KM,
+    ALTITUDE_MIN_KM,
+    ALTITUDE_RANGE,
     AOA_RANGE,
     BODY_TYPES,
     DATA_DIR,
@@ -14,11 +17,15 @@ from config.settings import (
     PREVIEW_IMAGE_PATH,
     PROJECT_ROOT,
     RANDOM_SEED,
+    SCALE_HEIGHT_KM,
     SYNTHETIC_DIR,
     ensure_dirs,
 )
 
 __all__ = [
+    "ALTITUDE_MAX_KM",
+    "ALTITUDE_MIN_KM",
+    "ALTITUDE_RANGE",
     "AOA_RANGE",
     "BODY_TYPES",
     "DATA_DIR",
@@ -32,6 +39,7 @@ __all__ = [
     "PREVIEW_IMAGE_PATH",
     "PROJECT_ROOT",
     "RANDOM_SEED",
+    "SCALE_HEIGHT_KM",
     "SYNTHETIC_DIR",
     "ensure_dirs",
 ]

@@ -141,7 +141,7 @@ class MainWindow(QMainWindow):
         toolbar.addWidget(self.delete_btn)
         layout.addLayout(toolbar)
 
-        self.history_table = QTableWidget(0, 13)
+        self.history_table = QTableWidget(0, 14)
         self.history_table.setAlternatingRowColors(True)
         self.history_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.history_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
@@ -186,6 +186,7 @@ class MainWindow(QMainWindow):
                 tr_text(lang, "col_body"),
                 tr_text(lang, "col_mach"),
                 tr_text(lang, "col_aoa"),
+                tr_text(lang, "col_altitude"),
                 tr_text(lang, "col_material"),
                 tr_text(lang, "col_max_p"),
                 tr_text(lang, "col_max_t"),
@@ -266,6 +267,7 @@ class MainWindow(QMainWindow):
         body_type = str(result["body_type"])
         mach = float(result["mach"])
         aoa = float(result["aoa"])
+        altitude_km = float(result.get("altitude_km", 0.0))
         material = str(result["material"])
 
         self.canvas_viewer.update_results(mask, pred_maps, evaluation)
@@ -276,6 +278,7 @@ class MainWindow(QMainWindow):
             body_type=body_type,
             mach=mach,
             aoa=aoa,
+            altitude_km=altitude_km,
             material=material,
             max_pressure=evaluation.max_pressure,
             max_thermal=evaluation.max_thermal,
@@ -312,6 +315,7 @@ class MainWindow(QMainWindow):
                 body_type=str(self.last_result["body_type"]),
                 mach=float(self.last_result["mach"]),
                 aoa=float(self.last_result["aoa"]),
+                altitude_km=float(self.last_result.get("altitude_km", 0.0)),
                 material=str(self.last_result["material"]),
                 latency_ms=float(self.last_result["latency_ms"]),
             )
@@ -352,6 +356,7 @@ class MainWindow(QMainWindow):
                 tr_text(self._lang, f"body_{raw_body}"),
                 f"{run['mach']:.2f}",
                 f"{run['aoa']:+.1f}",
+                f"{run.get('altitude_km', 0.0):.1f}",
                 tr_text(self._lang, f"mat_{raw_mat}"),
                 f"{run['max_pressure']:.3f}",
                 f"{run['max_thermal']:.3f}",
@@ -364,7 +369,7 @@ class MainWindow(QMainWindow):
             for col_idx, val in enumerate(values):
                 item = QTableWidgetItem(val)
                 item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                if col_idx == 10 and raw_risk in risk_bg:
+                if col_idx == 11 and raw_risk in risk_bg:
                     item.setBackground(risk_bg[raw_risk])
                     item.setForeground(risk_fg[raw_risk])
                 self.history_table.setItem(row_idx, col_idx, item)

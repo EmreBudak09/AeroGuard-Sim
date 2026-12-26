@@ -25,6 +25,7 @@ def export_simulation_report(
     aoa: float,
     material: str,
     latency_ms: float,
+    altitude_km: float = 0.0,
     output_path: Path | None = None,
 ) -> Path:
     """Export a clean light-themed high-resolution simulation report PNG.
@@ -119,6 +120,7 @@ def export_simulation_report(
         0.895,
         f"Airframe: {body_type.replace('_', ' ').title()}   |   "
         f"Mach: {mach:.2f}   |   AoA: {aoa:+.1f}°   |   "
+        f"Altitude: {altitude_km:.1f} km   |   "
         f"Material: {material}   |   Latency: {latency_ms:.2f} ms",
         fontsize=10.5,
         color="#334155",

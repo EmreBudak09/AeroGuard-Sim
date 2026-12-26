@@ -5,7 +5,13 @@ from __future__ import annotations
 import numpy as np
 from PySide6.QtCore import QThread, Signal
 
-from config.settings import AOA_RANGE, MACH_RANGE, MATERIAL_STRENGTH_RANGE, MATERIALS
+from config.settings import (
+    ALTITUDE_RANGE,
+    AOA_RANGE,
+    MACH_RANGE,
+    MATERIAL_STRENGTH_RANGE,
+    MATERIALS,
+)
 from core.evaluator import CriticalStressEvaluator, EvaluationResult
 from core.geometry_builder import GeometryBuilder, GeometryParams
 from ml.inference import AeroGuardPredictor
@@ -41,6 +47,7 @@ class SimulationWorker(QThread):
             body_type = str(self.params["body_type"])
             mach = float(self.params["mach"])
             aoa = float(self.params["aoa"])
+            altitude_km = float(self.params.get("altitude_km", 0.0))
             material = str(self.params["material"])
             nose_sharpness = float(self.params["nose_sharpness"])
             fuselage_thickness = float(self.params["fuselage_thickness"])
@@ -66,6 +73,11 @@ class SimulationWorker(QThread):
                         _norm_scalar(strength_factor, MATERIAL_STRENGTH_RANGE),
                         dtype=np.float32,
                     ),
+                    np.full(
+                        (h, w),
+                        _norm_scalar(altitude_km, ALTITUDE_RANGE),
+                        dtype=np.float32,
+                    ),
                 ],
                 axis=0,
             )
@@ -87,6 +99,7 @@ class SimulationWorker(QThread):
                     "body_type": body_type,
                     "mach": mach,
                     "aoa": aoa,
+                    "altitude_km": altitude_km,
                     "material": material,
                 }
             )

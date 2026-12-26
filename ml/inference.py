@@ -44,9 +44,11 @@ class AeroGuardPredictor:
             weights_only=True,
         )
         base_channels = int(checkpoint.get("base_channels", 32))
+        in_channels = int(checkpoint.get("in_channels", 5))
+        self.in_channels = in_channels
 
         self.model = AeroGuardUNet(
-            in_channels=4,
+            in_channels=in_channels,
             out_channels=3,
             base_channels=base_channels,
         ).to(self.device)
@@ -82,7 +84,12 @@ class AeroGuardPredictor:
             tensor = tensor.unsqueeze(0)
         elif tensor.ndim != 4 or tensor.size(0) != 1:
             raise ValueError(
-                f"Expected shape (4, 128, 128) or (1, 4, 128, 128), got {tuple(tensor.shape)}."
+                f"Expected shape ({self.in_channels}, 128, 128) or (1, {self.in_channels}, 128, 128), "
+                f"got {tuple(tensor.shape)}."
+            )
+        if tensor.size(1) != self.in_channels:
+            raise ValueError(
+                f"Expected {self.in_channels} input channels, got {tensor.size(1)}."
             )
 
         tensor = tensor.to(self.device, non_blocking=True)

@@ -35,6 +35,7 @@ class DatabaseManager:
                     body_type TEXT NOT NULL,
                     mach REAL NOT NULL,
                     aoa REAL NOT NULL,
+                    altitude_km REAL NOT NULL DEFAULT 0.0,
                     material TEXT NOT NULL,
                     max_pressure REAL NOT NULL,
                     max_thermal REAL NOT NULL,
@@ -46,6 +47,15 @@ class DatabaseManager:
                 )
                 """
             )
+            # Graceful migration for pre-Phase-4 databases missing altitude_km
+            columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(simulations)").fetchall()
+            }
+            if "altitude_km" not in columns:
+                conn.execute(
+                    "ALTER TABLE simulations ADD COLUMN altitude_km REAL NOT NULL DEFAULT 0.0"
+                )
             conn.commit()
 
     def insert_run(
@@ -60,6 +70,7 @@ class DatabaseManager:
         safety_score: float,
         risk_level: str,
         latency_ms: float,
+        altitude_km: float = 0.0,
         report_path: str = "",
         timestamp: str | None = None,
     ) -> int:
@@ -69,17 +80,18 @@ class DatabaseManager:
             cursor = conn.execute(
                 """
                 INSERT INTO simulations (
-                    timestamp, body_type, mach, aoa, material,
+                    timestamp, body_type, mach, aoa, altitude_km, material,
                     max_pressure, max_thermal, max_stress,
                     safety_score, risk_level, latency_ms, report_path
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     ts,
                     body_type,
                     float(mach),
                     float(aoa),
+                    float(altitude_km),
                     material,
                     float(max_pressure),
                     float(max_thermal),
@@ -107,7 +119,7 @@ class DatabaseManager:
         with self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT id, timestamp, body_type, mach, aoa, material,
+                SELECT id, timestamp, body_type, mach, aoa, altitude_km, material,
                        max_pressure, max_thermal, max_stress,
                        safety_score, risk_level, latency_ms, report_path
                 FROM simulations

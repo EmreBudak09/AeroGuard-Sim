@@ -73,14 +73,14 @@ class AeroGuardUNet(nn.Module):
     """Compact 4-level 2D U-Net predicting pressure, thermal, and stress fields.
 
     Args:
-        in_channels: Number of input channels (default: 4).
+        in_channels: Number of input channels (default: 5).
         out_channels: Number of target heatmap channels (default: 3).
         base_channels: Channel width at the first encoder stage (default: 32).
     """
 
     def __init__(
         self,
-        in_channels: int = 4,
+        in_channels: int = 5,
         out_channels: int = 3,
         base_channels: int = 32,
     ) -> None:

@@ -89,6 +89,17 @@ class ControlPanel(QWidget):
         self.aoa_name_label = QLabel()
         flight_layout.addLayout(self._wrap_slider_row(self.aoa_name_label, self.aoa_label))
         flight_layout.addWidget(self.aoa_slider)
+
+        self.altitude_slider, self.altitude_label = self._make_slider(
+            label="Altitude (km)",
+            minimum=0,
+            maximum=500,
+            default=100,
+            formatter=lambda v: f"{v / 10.0:.1f} km",
+        )
+        self.altitude_name_label = QLabel()
+        flight_layout.addLayout(self._wrap_slider_row(self.altitude_name_label, self.altitude_label))
+        flight_layout.addWidget(self.altitude_slider)
         root.addWidget(self.flight_group)
 
         # Geometry Group
@@ -162,6 +173,7 @@ class ControlPanel(QWidget):
         self.flight_group.setTitle(tr_text(lang, "group_flight"))
         self.mach_name_label.setText(tr_text(lang, "label_mach"))
         self.aoa_name_label.setText(tr_text(lang, "label_aoa"))
+        self.altitude_name_label.setText(tr_text(lang, "label_altitude"))
         self.geom_group.setTitle(tr_text(lang, "group_geom"))
         self.nose_name_label.setText(tr_text(lang, "label_nose"))
         self.thickness_name_label.setText(tr_text(lang, "label_thickness"))
@@ -224,6 +236,7 @@ class ControlPanel(QWidget):
             "material": str(self.material_combo.currentData()),
             "mach": self.mach_slider.value() / 100.0,
             "aoa": self.aoa_slider.value() / 10.0,
+            "altitude_km": self.altitude_slider.value() / 10.0,
             "nose_sharpness": self.nose_slider.value() / 100.0,
             "fuselage_thickness": self.thickness_slider.value() / 1000.0,
             "wing_span": self.wing_slider.value() / 100.0,

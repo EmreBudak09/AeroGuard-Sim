@@ -6,7 +6,7 @@
 
 ---
 
-## Project Status: Phase 3 Complete
+## Project Status: Phase 4 Complete
 
 - [x] **Phase 1 — Data Factory & Core Physics Heuristics**
   - Centralized configuration and material library (`config/settings.py`)
@@ -22,23 +22,27 @@
   - Material-aware critical stress evaluator & hotspot detector (`core/evaluator.py`)
   - SQLite persistence manager for simulation run history (`storage/db_manager.py`)
   - High-resolution light-themed PNG report exporter (`storage/report_exporter.py`)
-  - High-contrast light-themed PySide6 desktop app with non-blocking `QThread` inference, interactive 2×2 heatmap viewer, safety diagnostics card, and Run History tab (`ui/`, `main.py`)
+  - High-contrast light-themed PySide6 desktop app with live EN/TR toggle, non-blocking `QThread` inference, interactive 2×2 heatmap viewer, safety diagnostics card, and Run History tab (`ui/`, `main.py`)
+- [x] **Phase 4 — Altitude & Atmospheric Density Integration (5-Channel U-Net)**
+  - Exponential atmospheric density model $\rho(h) / \rho_0 = e^{-h / H}$ (`H = 8.5 km`, `h ∈ [0, 50] km`)
+  - Expanded 5-channel input tensor `[mask, Mach, AoA, material, altitude]`
+  - Altitude slider in the UI, automatic SQLite schema migration (`altitude_km`), and altitude reporting in Run History & PNG reports
 
 ---
 
-## Phase 2 Training Results
+## Latest Training Results (Phase 4 — 5-Channel U-Net)
 
 Trained on an **NVIDIA GeForce RTX 4060 Laptop GPU (8 GB VRAM)** with `torch 2.6.0+cu124` and automatic mixed precision (`torch.amp`):
 
 | Metric | Value |
 | --- | :---: |
-| Architecture | `AeroGuardUNet` (4 → 3 channels, base width 32) |
-| Trainable Parameters | `7,763,395` |
+| Architecture | `AeroGuardUNet` (5 → 3 channels, base width 32) |
+| Trainable Parameters | `7,763,683` |
 | Dataset Split | `8,000` train / `2,000` validation (`10,000` total, `batch_size = 32`) |
 | Loss Function | `MSE + 0.20 × L1` |
-| Epochs / Training Time | `50` epochs in `931.4 s` (~`18.6 s` / epoch) |
-| Best Validation Loss | `0.00015` (Epoch 46) |
-| Best Validation MAE | `0.00073` (~0.073% mean error on `[0, 1]`) |
+| Epochs / Training Time | `25` epochs in `464.8 s` (~`18.5 s` / epoch) |
+| Best Validation Loss | `0.00024` (Epoch 22) |
+| Best Validation MAE | `0.00110` (~0.11% mean error on `[0, 1]`) |
 | Single-Sample GPU Latency | `~4–5 ms` (via `AeroGuardPredictor`) |
 
 ### Loss Curve
