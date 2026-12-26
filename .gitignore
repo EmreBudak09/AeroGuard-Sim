@@ -19,9 +19,14 @@ data/synthetic/*.npz
 *.ckpt
 *.onnx
 
-# Track README preview export explicitly
+# Track README preview exports explicitly
 !data/exports/
 !data/exports/sample_preview.png
+!data/exports/training_curve.png
+!data/exports/prediction_preview.png
+
+# Keep weights directory out of git
+ml/weights/*.pt
 
 # IDE & OS metadata
 .vscode/

@@ -6,38 +6,63 @@
 
 ---
 
-## Project Status: Phase 1 Complete
-
-Phase 1 delivers the **Data Factory**, **layered project skeleton**, and **documentation**:
+## Project Status: Phase 2 Complete
 
 - [x] **Phase 1 — Data Factory & Core Physics Heuristics**
   - Centralized configuration and material library (`config/settings.py`)
   - Parametric 2D airframe geometry builder supporting `rocket`, `delta_jet`, and `swept_jet` (`core/geometry_builder.py`)
   - Vectorized synthetic physics engine computing normalized pressure, thermal, and structural stress heatmaps (`core/physics_generator.py`)
   - Compressed dataset generator CLI with progress bar and preview export (`generate_dataset.py`)
-- [ ] **Phase 2 — Deep Learning Surrogate Model (Planned)**
-  - PyTorch U-Net / FNO-inspired encoder-decoder trained on `aeroguard_dataset.npz`
-  - Validation metrics, loss curves, and checkpoint export
+- [x] **Phase 2 — PyTorch Surrogate U-Net Model & CUDA Training Pipeline**
+  - Reproducible 80/20 PyTorch `Dataset` / `DataLoader` pipeline (`ml/dataset.py`)
+  - Lightweight 4-level 2D U-Net surrogate (`AeroGuardUNet`, ~7.76M params) tailored for `128 × 128` grids (`ml/model_unet.py`)
+  - Mixed-precision (AMP) CUDA training pipeline with `AdamW`, `ReduceLROnPlateau`, and combined MSE + L1 loss (`ml/train.py`)
+  - Reusable low-latency inference engine (`AeroGuardPredictor`, `ml/inference.py`)
 - [ ] **Phase 3 — Interactive Simulation Room UI (Planned)**
   - PySide6 desktop interface with live Mach, Angle of Attack, material, and geometry controls
   - Real-time heatmap rendering and structural margin warnings
 
 ---
 
-## Planned Multi-Layer Architecture
+## Phase 2 Training Results
+
+Trained on an **NVIDIA GeForce RTX 4060 Laptop GPU (8 GB VRAM)** with `torch 2.6.0+cu124` and automatic mixed precision (`torch.amp`):
+
+| Metric | Value |
+| --- | :---: |
+| Architecture | `AeroGuardUNet` (4 → 3 channels, base width 32) |
+| Trainable Parameters | `7,763,395` |
+| Dataset Split | `1,600` train / `400` validation (`batch_size = 32`) |
+| Loss Function | `MSE + 0.20 × L1` |
+| Epochs / Training Time | `25` epochs in `96.5 s` (~`3.8 s` / epoch) |
+| Best Validation Loss | `0.00130` (Epoch 25) |
+| Best Validation MAE | `0.00587` (~0.59% mean error on `[0, 1]`) |
+| Single-Sample GPU Latency | `4.63 ms` (via `AeroGuardPredictor`) |
+
+### Loss Curve
+
+![AeroGuardUNet Training and Validation Loss](data/exports/training_curve.png)
+
+### Validation Predictions (Ground Truth vs. U-Net vs. Absolute Error)
+
+![AeroGuardUNet Validation Prediction Preview](data/exports/prediction_preview.png)
+
+---
+
+## Multi-Layer Architecture
 
 ```mermaid
 flowchart LR
     A["Config Layer<br/>(config/settings.py)"] --> B["Geometry Builder<br/>(core/geometry_builder.py)"]
     B --> C["Synthetic Physics Engine<br/>(core/physics_generator.py)"]
     C --> D["Dataset Archive<br/>(data/synthetic/*.npz)"]
-    D --> E["Phase 2: PyTorch Surrogate<br/>(Planned)"]
+    D --> E["Phase 2: AeroGuardUNet<br/>(ml/train.py & inference.py)"]
     E --> F["Phase 3: PySide6 Simulation Room<br/>(Planned)"]
 ```
 
 ---
 
-## Tensor Specification (Phase 1 Output)
+## Tensor Specification
 
 Each generated scenario produces two `float32` tensors at resolution `128 × 128`:
 
@@ -67,10 +92,19 @@ AeroGuard-Sim/
 │   ├── __init__.py
 │   ├── geometry_builder.py
 │   └── physics_generator.py
+├── ml/
+│   ├── __init__.py
+│   ├── dataset.py
+│   ├── model_unet.py
+│   ├── train.py
+│   ├── inference.py
+│   └── weights/             # Local checkpoints (*.pt ignored by Git)
 ├── data/
 │   ├── synthetic/           # Local compressed datasets (*.npz ignored by Git)
 │   └── exports/
-│       └── sample_preview.png
+│       ├── sample_preview.png
+│       ├── training_curve.png
+│       └── prediction_preview.png
 ├── .gitignore
 ├── README.md
 ├── generate_dataset.py
@@ -91,20 +125,27 @@ AeroGuard-Sim/
 
    pip install -r requirements.txt
    ```
+   > For NVIDIA CUDA GPU acceleration, install the matching CUDA build of PyTorch (e.g., `pip install torch --index-url https://download.pytorch.org/whl/cu124`).
 
-2. **Generate the synthetic dataset (default: 2000 samples):**
+2. **Phase 1 — Generate the synthetic dataset (default: 2000 samples):**
    ```bash
    python generate_dataset.py
    ```
+   Optional flags: `python generate_dataset.py --num-samples 500 --seed 123`
 
-3. **Optional CLI flags:**
+3. **Phase 2 — Train the PyTorch U-Net surrogate model:**
    ```bash
-   python generate_dataset.py --num-samples 500 --seed 123
+   python -m ml.train --epochs 25 --batch-size 32
    ```
+   Saves the best checkpoint to `ml/weights/best_aeroguard.pt` and exports `training_curve.png` and `prediction_preview.png` to `data/exports/`.
 
-Outputs:
-- `data/synthetic/aeroguard_dataset.npz` — compressed archive containing `X`, `Y`, `mach`, `aoa`, `material_strength`, `body_types`, and `material_names`
-- `data/exports/sample_preview.png` — side-by-side preview of representative `rocket`, `delta_jet`, and `swept_jet` scenarios
+4. **Run single-sample inference:**
+   ```python
+   from ml.inference import AeroGuardPredictor
+
+   predictor = AeroGuardPredictor()
+   pred_maps, latency_ms = predictor.predict(x_tensor)  # pred_maps: (3, 128, 128)
+   ```
 
 ---
 
