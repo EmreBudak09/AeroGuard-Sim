@@ -40,9 +40,9 @@ Trained on an **NVIDIA GeForce RTX 4060 Laptop GPU (8 GB VRAM)** with `torch 2.6
 | Trainable Parameters | `7,763,683` |
 | Dataset Split | `8,000` train / `2,000` validation (`10,000` total, `batch_size = 32`) |
 | Loss Function | `MSE + 0.20 × L1` |
-| Epochs / Training Time | `25` epochs in `464.8 s` (~`18.5 s` / epoch) |
-| Best Validation Loss | `0.00024` (Epoch 22) |
-| Best Validation MAE | `0.00110` (~0.11% mean error on `[0, 1]`) |
+| Epochs / Training Time | `50` epochs in `925.4 s` (~`18.5 s` / epoch) |
+| Best Validation Loss | `0.00012` (Epoch 47) |
+| Best Validation MAE | `0.00058` (~0.058% mean error on `[0, 1]`) |
 | Single-Sample GPU Latency | `~4–5 ms` (via `AeroGuardPredictor`) |
 
 ### Loss Curve
