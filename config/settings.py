@@ -12,7 +12,7 @@ from pathlib import Path
 # Simulation Grid & Dataset Defaults
 # ---------------------------------------------------------------------------
 GRID_SIZE: int = 128
-NUM_SAMPLES: int = 2000
+NUM_SAMPLES: int = 10000
 RANDOM_SEED: int = 42
 
 # ---------------------------------------------------------------------------

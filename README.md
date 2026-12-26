@@ -34,12 +34,12 @@ Trained on an **NVIDIA GeForce RTX 4060 Laptop GPU (8 GB VRAM)** with `torch 2.6
 | --- | :---: |
 | Architecture | `AeroGuardUNet` (4 → 3 channels, base width 32) |
 | Trainable Parameters | `7,763,395` |
-| Dataset Split | `1,600` train / `400` validation (`batch_size = 32`) |
+| Dataset Split | `8,000` train / `2,000` validation (`10,000` total, `batch_size = 32`) |
 | Loss Function | `MSE + 0.20 × L1` |
-| Epochs / Training Time | `25` epochs in `96.5 s` (~`3.8 s` / epoch) |
-| Best Validation Loss | `0.00130` (Epoch 25) |
-| Best Validation MAE | `0.00587` (~0.59% mean error on `[0, 1]`) |
-| Single-Sample GPU Latency | `4.63 ms` (via `AeroGuardPredictor`) |
+| Epochs / Training Time | `50` epochs in `931.4 s` (~`18.6 s` / epoch) |
+| Best Validation Loss | `0.00015` (Epoch 46) |
+| Best Validation MAE | `0.00073` (~0.073% mean error on `[0, 1]`) |
+| Single-Sample GPU Latency | `~4–5 ms` (via `AeroGuardPredictor`) |
 
 ### Loss Curve
 
