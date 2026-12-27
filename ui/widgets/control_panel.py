@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QLocale, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QComboBox,
@@ -237,14 +237,17 @@ class ControlPanel(QWidget):
 
         spin = QDoubleSpinBox()
         spin.setObjectName("valueSpinBox")
-        spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        spin.setLocale(QLocale.c())
+        # Keep UpDownArrows and hide buttons via QSS to avoid a Qt 6.12 bug
+        # where NoButtons + border stylesheet collapses lineEdit width to 1 px.
+        spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.UpDownArrows)
         spin.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         spin.setDecimals(decimals)
         spin.setRange(minimum, maximum)
         spin.setSingleStep(step)
         spin.setSuffix(suffix)
         spin.setValue(default)
-        spin.setFixedWidth(74 if suffix else 64)
+        spin.setFixedSize(82 if suffix else 70, 26)
         spin.setAccessibleName(f"{label} input")
 
         def on_slider_changed(raw_value: int) -> None:

@@ -79,7 +79,7 @@ QLabel#valueLabel {
     color: #0284c7;
 }
 
-QComboBox, QDoubleSpinBox, QSpinBox {
+QComboBox, QSpinBox {
     background-color: #ffffff;
     color: #0f172a;
     border: 1px solid #cbd5e1;
@@ -88,7 +88,7 @@ QComboBox, QDoubleSpinBox, QSpinBox {
     min-height: 20px;
 }
 
-QComboBox:focus, QDoubleSpinBox:focus, QSpinBox:focus {
+QComboBox:focus, QSpinBox:focus {
     border-color: #0284c7;
 }
 
@@ -97,10 +97,20 @@ QDoubleSpinBox#valueSpinBox {
     color: #0284c7;
     border: 1px solid #cbd5e1;
     border-radius: 5px;
-    padding: 2px 6px;
-    min-height: 18px;
+    padding: 0px 6px 0px 6px;
     font-size: 12.5px;
     font-weight: 700;
+    selection-background-color: #bae6fd;
+    selection-color: #0f172a;
+}
+
+QDoubleSpinBox#valueSpinBox::up-button,
+QDoubleSpinBox#valueSpinBox::down-button {
+    subcontrol-origin: border;
+    width: 0px;
+    height: 0px;
+    border: none;
+    background: transparent;
 }
 
 QDoubleSpinBox#valueSpinBox:hover {
@@ -111,6 +121,14 @@ QDoubleSpinBox#valueSpinBox:hover {
 QDoubleSpinBox#valueSpinBox:focus {
     border-color: #0284c7;
     background-color: #ffffff;
+}
+
+QDoubleSpinBox#valueSpinBox QLineEdit {
+    background-color: transparent;
+    color: #0284c7;
+    border: none;
+    padding: 0px;
+    margin: 0px;
 }
 
 QComboBox::drop-down {
