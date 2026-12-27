@@ -92,6 +92,27 @@ QComboBox:focus, QDoubleSpinBox:focus, QSpinBox:focus {
     border-color: #0284c7;
 }
 
+QDoubleSpinBox#valueSpinBox {
+    background-color: #f8fafc;
+    color: #0284c7;
+    border: 1px solid #cbd5e1;
+    border-radius: 5px;
+    padding: 2px 6px;
+    min-height: 18px;
+    font-size: 12.5px;
+    font-weight: 700;
+}
+
+QDoubleSpinBox#valueSpinBox:hover {
+    border-color: #94a3b8;
+    background-color: #f1f5f9;
+}
+
+QDoubleSpinBox#valueSpinBox:focus {
+    border-color: #0284c7;
+    background-color: #ffffff;
+}
+
 QComboBox::drop-down {
     border: none;
     width: 24px;

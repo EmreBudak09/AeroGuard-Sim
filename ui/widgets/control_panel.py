@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
     QComboBox,
+    QDoubleSpinBox,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -68,37 +70,45 @@ class ControlPanel(QWidget):
         flight_layout = QVBoxLayout(self.flight_group)
         flight_layout.setSpacing(8)
 
-        self.mach_slider, self.mach_label = self._make_slider(
+        self.mach_slider, self.mach_spin = self._make_slider_control(
             label="Mach Number",
-            minimum=50,
-            maximum=500,
-            default=320,
-            formatter=lambda v: f"{v / 100.0:.2f}",
+            minimum=0.50,
+            maximum=5.00,
+            default=3.20,
+            step=0.01,
+            decimals=2,
+            scale=100,
         )
         self.mach_name_label = QLabel()
-        flight_layout.addLayout(self._wrap_slider_row(self.mach_name_label, self.mach_label))
+        flight_layout.addLayout(self._wrap_slider_row(self.mach_name_label, self.mach_spin))
         flight_layout.addWidget(self.mach_slider)
 
-        self.aoa_slider, self.aoa_label = self._make_slider(
+        self.aoa_slider, self.aoa_spin = self._make_slider_control(
             label="Angle of Attack",
-            minimum=-150,
-            maximum=150,
-            default=60,
-            formatter=lambda v: f"{v / 10.0:+.1f}°",
+            minimum=-15.0,
+            maximum=15.0,
+            default=6.0,
+            step=0.1,
+            decimals=1,
+            scale=10,
+            suffix="°",
         )
         self.aoa_name_label = QLabel()
-        flight_layout.addLayout(self._wrap_slider_row(self.aoa_name_label, self.aoa_label))
+        flight_layout.addLayout(self._wrap_slider_row(self.aoa_name_label, self.aoa_spin))
         flight_layout.addWidget(self.aoa_slider)
 
-        self.altitude_slider, self.altitude_label = self._make_slider(
+        self.altitude_slider, self.altitude_spin = self._make_slider_control(
             label="Altitude (km)",
-            minimum=0,
-            maximum=500,
-            default=100,
-            formatter=lambda v: f"{v / 10.0:.1f} km",
+            minimum=0.0,
+            maximum=50.0,
+            default=10.0,
+            step=0.1,
+            decimals=1,
+            scale=10,
+            suffix=" km",
         )
         self.altitude_name_label = QLabel()
-        flight_layout.addLayout(self._wrap_slider_row(self.altitude_name_label, self.altitude_label))
+        flight_layout.addLayout(self._wrap_slider_row(self.altitude_name_label, self.altitude_spin))
         flight_layout.addWidget(self.altitude_slider)
         root.addWidget(self.flight_group)
 
@@ -107,37 +117,43 @@ class ControlPanel(QWidget):
         geom_layout = QVBoxLayout(self.geom_group)
         geom_layout.setSpacing(8)
 
-        self.nose_slider, self.nose_label = self._make_slider(
+        self.nose_slider, self.nose_spin = self._make_slider_control(
             label="Nose Sharpness",
-            minimum=10,
-            maximum=100,
-            default=72,
-            formatter=lambda v: f"{v / 100.0:.2f}",
+            minimum=0.10,
+            maximum=1.00,
+            default=0.72,
+            step=0.01,
+            decimals=2,
+            scale=100,
         )
         self.nose_name_label = QLabel()
-        geom_layout.addLayout(self._wrap_slider_row(self.nose_name_label, self.nose_label))
+        geom_layout.addLayout(self._wrap_slider_row(self.nose_name_label, self.nose_spin))
         geom_layout.addWidget(self.nose_slider)
 
-        self.thickness_slider, self.thickness_label = self._make_slider(
+        self.thickness_slider, self.thickness_spin = self._make_slider_control(
             label="Fuselage Thickness",
-            minimum=38,
-            maximum=72,
-            default=52,
-            formatter=lambda v: f"{v / 1000.0:.3f}",
+            minimum=0.038,
+            maximum=0.072,
+            default=0.052,
+            step=0.001,
+            decimals=3,
+            scale=1000,
         )
         self.thickness_name_label = QLabel()
-        geom_layout.addLayout(self._wrap_slider_row(self.thickness_name_label, self.thickness_label))
+        geom_layout.addLayout(self._wrap_slider_row(self.thickness_name_label, self.thickness_spin))
         geom_layout.addWidget(self.thickness_slider)
 
-        self.wing_slider, self.wing_label = self._make_slider(
+        self.wing_slider, self.wing_spin = self._make_slider_control(
             label="Wing / Fin Span",
-            minimum=12,
-            maximum=38,
-            default=26,
-            formatter=lambda v: f"{v / 100.0:.2f}",
+            minimum=0.12,
+            maximum=0.38,
+            default=0.26,
+            step=0.01,
+            decimals=2,
+            scale=100,
         )
         self.wing_name_label = QLabel()
-        geom_layout.addLayout(self._wrap_slider_row(self.wing_name_label, self.wing_label))
+        geom_layout.addLayout(self._wrap_slider_row(self.wing_name_label, self.wing_spin))
         geom_layout.addWidget(self.wing_slider)
         root.addWidget(self.geom_group)
 
@@ -201,32 +217,57 @@ class ControlPanel(QWidget):
             self.run_button.setText(tr_text(self._lang, "btn_run"))
 
     @staticmethod
-    def _make_slider(
+    def _make_slider_control(
         label: str,
-        minimum: int,
-        maximum: int,
-        default: int,
-        formatter,
-    ) -> tuple[QSlider, QLabel]:
+        minimum: float,
+        maximum: float,
+        default: float,
+        step: float,
+        decimals: int,
+        scale: int,
+        suffix: str = "",
+    ) -> tuple[QSlider, QDoubleSpinBox]:
+        """Create a synchronized QSlider and compact QDoubleSpinBox pair."""
         slider = QSlider(Qt.Orientation.Horizontal)
-        slider.setMinimum(minimum)
-        slider.setMaximum(maximum)
-        slider.setValue(default)
+        slider.setMinimum(int(round(minimum * scale)))
+        slider.setMaximum(int(round(maximum * scale)))
+        slider.setSingleStep(1)
+        slider.setValue(int(round(default * scale)))
         slider.setAccessibleName(label)
 
-        value_label = QLabel(formatter(default))
-        value_label.setObjectName("valueLabel")
-        value_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        slider.valueChanged.connect(lambda v, lbl=value_label, fmt=formatter: lbl.setText(fmt(v)))
-        return slider, value_label
+        spin = QDoubleSpinBox()
+        spin.setObjectName("valueSpinBox")
+        spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        spin.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        spin.setDecimals(decimals)
+        spin.setRange(minimum, maximum)
+        spin.setSingleStep(step)
+        spin.setSuffix(suffix)
+        spin.setValue(default)
+        spin.setFixedWidth(74 if suffix else 64)
+        spin.setAccessibleName(f"{label} input")
+
+        def on_slider_changed(raw_value: int) -> None:
+            spin.blockSignals(True)
+            spin.setValue(raw_value / scale)
+            spin.blockSignals(False)
+
+        def on_spin_changed(real_value: float) -> None:
+            slider.blockSignals(True)
+            slider.setValue(int(round(real_value * scale)))
+            slider.blockSignals(False)
+
+        slider.valueChanged.connect(on_slider_changed)
+        spin.valueChanged.connect(on_spin_changed)
+        return slider, spin
 
     @staticmethod
-    def _wrap_slider_row(name_label: QLabel, value_label: QLabel) -> QHBoxLayout:
+    def _wrap_slider_row(name_label: QLabel, value_widget: QWidget) -> QHBoxLayout:
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(name_label)
         row.addStretch(1)
-        row.addWidget(value_label)
+        row.addWidget(value_widget)
         return row
 
     def get_params(self) -> dict[str, object]:
@@ -234,12 +275,12 @@ class ControlPanel(QWidget):
         return {
             "body_type": str(self.body_combo.currentData()),
             "material": str(self.material_combo.currentData()),
-            "mach": self.mach_slider.value() / 100.0,
-            "aoa": self.aoa_slider.value() / 10.0,
-            "altitude_km": self.altitude_slider.value() / 10.0,
-            "nose_sharpness": self.nose_slider.value() / 100.0,
-            "fuselage_thickness": self.thickness_slider.value() / 1000.0,
-            "wing_span": self.wing_slider.value() / 100.0,
+            "mach": float(self.mach_spin.value()),
+            "aoa": float(self.aoa_spin.value()),
+            "altitude_km": float(self.altitude_spin.value()),
+            "nose_sharpness": float(self.nose_spin.value()),
+            "fuselage_thickness": float(self.thickness_spin.value()),
+            "wing_span": float(self.wing_spin.value()),
         }
 
     def set_model_missing(self, missing: bool) -> None:
