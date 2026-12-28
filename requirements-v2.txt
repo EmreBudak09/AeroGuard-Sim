@@ -1,0 +1,5 @@
+# AeroGuard-Sim v2.0 dependencies (Real OpenFOAM AirfRANS CFD pipeline)
+-r requirements.txt
+airfrans>=0.1.5
+scikit-image>=0.22
+scipy>=1.11
