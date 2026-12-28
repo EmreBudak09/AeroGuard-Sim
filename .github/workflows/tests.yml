@@ -27,4 +27,6 @@ jobs:
           pip install numpy scipy opencv-python-headless matplotlib pytest
 
       - name: Run core unit tests (CPU)
-        run: pytest -v tests/
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -v tests/
