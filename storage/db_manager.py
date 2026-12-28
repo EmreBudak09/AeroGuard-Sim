@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -16,14 +17,30 @@ class DatabaseManager:
     """Manages local SQLite persistence of simulation runs."""
 
     def __init__(self, db_path: Path | str = DEFAULT_DB_PATH) -> None:
-        self.db_path = Path(db_path)
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._is_memory = str(db_path) == ":memory:"
+        self._memory_conn: sqlite3.Connection | None = None
+        if self._is_memory:
+            self.db_path: Path | str = ":memory:"
+            self._memory_conn = sqlite3.connect(":memory:")
+            self._memory_conn.row_factory = sqlite3.Row
+        else:
+            self.db_path = Path(db_path)
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
 
-    def _connect(self) -> sqlite3.Connection:
+    def _connect(self):
+        if self._is_memory:
+            assert self._memory_conn is not None
+            return nullcontext(self._memory_conn)
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
         return conn
+
+    def close(self) -> None:
+        """Close the persistent connection if using an in-memory database."""
+        if self._memory_conn is not None:
+            self._memory_conn.close()
+            self._memory_conn = None
 
     def _init_db(self) -> None:
         with self._connect() as conn:
