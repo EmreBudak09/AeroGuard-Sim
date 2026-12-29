@@ -76,6 +76,8 @@ class AeroGuardUNet(nn.Module):
         in_channels: Number of input channels (default: 5).
         out_channels: Number of target heatmap channels (default: 3).
         base_channels: Channel width at the first encoder stage (default: 32).
+        use_sigmoid: Apply final Sigmoid activation (True for [0, 1] v1.0 maps,
+            False for unbounded standardized v2.0 CFD regression).
     """
 
     def __init__(
@@ -83,6 +85,7 @@ class AeroGuardUNet(nn.Module):
         in_channels: int = 5,
         out_channels: int = 3,
         base_channels: int = 32,
+        use_sigmoid: bool = True,
     ) -> None:
         super().__init__()
         c1 = base_channels          # 32  (128x128)
@@ -103,10 +106,11 @@ class AeroGuardUNet(nn.Module):
         self.dec1 = UpBlock(c2, c1)
 
         self.head = nn.Conv2d(c1, out_channels, kernel_size=1)
-        self.activation = nn.Sigmoid()
+        self.use_sigmoid = use_sigmoid
+        self.activation: nn.Module = nn.Sigmoid() if use_sigmoid else nn.Identity()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Run a forward pass producing normalized ``[0.0, 1.0]`` heatmaps."""
+        """Run a forward pass producing predicted spatial field tensors."""
         s1 = self.enc1(x)
         s2 = self.enc2(s1)
         s3 = self.enc3(s2)

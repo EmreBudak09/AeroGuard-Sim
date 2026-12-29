@@ -14,6 +14,13 @@ ENV/
 
 # Large synthetic datasets & trained model weights
 data/synthetic/*.npz
+data/airfrans/raw/
+data/airfrans/*.npz
+!data/airfrans/
+!data/airfrans/norm_stats.json
+!data/airfrans/norm_stats_256.json
+!data/airfrans/v2_metrics.json
+!data/airfrans/v2_1_metrics.json
 *.pt
 *.pth
 *.ckpt
@@ -28,6 +35,14 @@ data/exports/report_*.png
 !data/exports/sample_preview.png
 !data/exports/training_curve.png
 !data/exports/prediction_preview.png
+!data/exports/airfrans_sample_preview.png
+!data/exports/airfrans_256_sample_preview.png
+!data/exports/v2_training_curve.png
+!data/exports/v2_prediction_preview.png
+!data/exports/v2_1_training_curve.png
+!data/exports/v2_1_prediction_preview.png
+!data/exports/v2_ui_en.png
+!data/exports/v2_ui_tr.png
 !data/exports/ui_simulation_en.png
 !data/exports/ui_simulation_tr.png
 !data/exports/ui_history.png
