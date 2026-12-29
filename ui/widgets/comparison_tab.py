@@ -2,20 +2,25 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
+from config.settings import EXPORTS_DIR
 from ml.inference_v2 import AirfRANSPredictor, AirfRANSTestCase, compute_live_metrics
 from ui.i18n import tr_text
 
@@ -65,6 +70,13 @@ class ComparisonTab(QWidget):
         self.compare_btn.setEnabled(self.predictor is not None and bool(self.test_cases))
         bar.addWidget(self.compare_btn)
 
+        self.export_btn = QPushButton()
+        self.export_btn.setObjectName("secondaryButton")
+        self.export_btn.setMinimumHeight(34)
+        self.export_btn.setEnabled(False)
+        self.export_btn.clicked.connect(self.export_comparison)
+        bar.addWidget(self.export_btn)
+
         bar.addStretch(1)
 
         self.summary_label = QLabel()
@@ -92,6 +104,7 @@ class ComparisonTab(QWidget):
         self._lang = lang
         self.case_label.setText(tr_text(lang, "v2_label_case"))
         self.compare_btn.setText(tr_text(lang, "v2_btn_compare"))
+        self.export_btn.setText(tr_text(lang, "v2_btn_export_cmp"))
         if self._last_state is not None:
             self._render(*self._last_state)
         else:
@@ -152,7 +165,35 @@ class ComparisonTab(QWidget):
             fluid_mask=fluid,
         )
         self._last_state = (case, result, metrics)
+        self.export_btn.setEnabled(True)
         self._render(case, result, metrics)
+
+    def export_comparison(self) -> None:
+        """Save the current 2x3 comparison figure as a high-resolution PNG."""
+        if self._last_state is None:
+            return
+        case = self._last_state[0]
+        EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        default_path = EXPORTS_DIR / f"comparison_case_{case.index:02d}_{stamp}.png"
+
+        save_path, _ = QFileDialog.getSaveFileName(
+            self,
+            tr_text(self._lang, "v2_btn_export_cmp"),
+            str(default_path),
+            "PNG Image (*.png)",
+        )
+        if not save_path:
+            return
+        try:
+            self.figure.savefig(save_path, dpi=200, facecolor="#ffffff")
+            QMessageBox.information(
+                self,
+                tr_text(self._lang, "dlg_export_title"),
+                tr_text(self._lang, "dlg_export_body", path=save_path),
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, tr_text(self._lang, "dlg_export_err_title"), str(exc))
 
     def _render(
         self,
