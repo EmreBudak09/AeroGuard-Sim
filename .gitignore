@@ -18,6 +18,7 @@ data/airfrans/raw/
 data/airfrans/*.npz
 !data/airfrans/
 !data/airfrans/norm_stats.json
+!data/airfrans/v2_metrics.json
 *.pt
 *.pth
 *.ckpt
@@ -33,6 +34,8 @@ data/exports/report_*.png
 !data/exports/training_curve.png
 !data/exports/prediction_preview.png
 !data/exports/airfrans_sample_preview.png
+!data/exports/v2_training_curve.png
+!data/exports/v2_prediction_preview.png
 !data/exports/ui_simulation_en.png
 !data/exports/ui_simulation_tr.png
 !data/exports/ui_history.png
