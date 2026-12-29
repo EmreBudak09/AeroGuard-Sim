@@ -22,6 +22,7 @@ from ml.inference_v2 import AirfRANSPredictor, AirfRANSTestCase
 from storage.db_manager import DatabaseManager
 from storage.report_exporter_v2 import export_cfd_report
 from ui.i18n import tr_text
+from ui.widgets.comparison_tab import ComparisonTab
 from ui.widgets.control_panel_v2 import ControlPanelV2
 from ui.widgets.metrics_panel_v2 import MetricsPanelV2
 from ui.widgets.plot_canvas_v2 import PlotCanvasV2
@@ -110,8 +111,17 @@ class MainWindow(QMainWindow):
         header.addWidget(self.device_badge)
         main_layout.addLayout(header)
 
+        bbox = self.predictor.bbox if self.predictor else (-0.5, 1.5, -0.75, 0.75)
+        self.comparison_tab = ComparisonTab(
+            predictor=self.predictor,
+            test_cases=self.test_cases,
+            bbox=bbox,
+            lang=self._lang,
+        )
+
         self.tabs = QTabWidget()
         self.tabs.addTab(self._build_cfd_tab(), "")
+        self.tabs.addTab(self.comparison_tab, "")
         self.tabs.addTab(self._build_history_tab(), "")
         main_layout.addWidget(self.tabs, stretch=1)
 
@@ -193,7 +203,8 @@ class MainWindow(QMainWindow):
         self.lang_toggle_btn.setText("EN • TR" if lang == "en" else "TR • EN")
 
         self.tabs.setTabText(0, tr_text(lang, "v2_tab_cfd"))
-        self.tabs.setTabText(1, tr_text(lang, "tab_history"))
+        self.tabs.setTabText(1, tr_text(lang, "v2_tab_compare"))
+        self.tabs.setTabText(2, tr_text(lang, "tab_history"))
 
         if self._device_label is not None:
             self.device_badge.setText(tr_text(lang, "model_ready", device=self._device_label))
@@ -203,6 +214,7 @@ class MainWindow(QMainWindow):
         self.control_panel.set_language(lang)
         self.canvas_viewer.set_language(lang)
         self.metrics_panel.set_language(lang)
+        self.comparison_tab.set_language(lang)
 
         self.history_info_lbl.setText(tr_text(lang, "v2_history_info"))
         self.refresh_btn.setText(tr_text(lang, "btn_refresh"))

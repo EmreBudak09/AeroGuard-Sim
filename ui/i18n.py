@@ -132,6 +132,12 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "v2_col_max_p": "Max p (Pa)",
         "v2_status_done": "CFD Run #{id} completed in {ms:.2f} ms — |U| max={vmax:.1f} m/s, p min={pmin:.0f} Pa.",
         "v2_dlg_missing_body": "Could not find 'ml/weights/best_aeroguard_v2_airfrans.pt'.\n\nPlease run 'python -m ml.train_v2 --epochs 40' first.",
+        "v2_tab_compare": "GT vs. U-Net",
+        "v2_btn_compare": "Run Comparison",
+        "v2_cmp_waiting": "Select a test airfoil and click 'Run Comparison'",
+        "v2_cmp_gt": "Ground Truth (OpenFOAM)",
+        "v2_cmp_pred": "U-Net Prediction",
+        "v2_cmp_err": "Absolute Error |GT − Pred|",
     },
     "tr": {
         "window_title": "AeroGuard-Sim — Aerodinamik ve Yapısal Stres Simülasyon Odası",
@@ -262,6 +268,12 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "v2_col_max_p": "Maks. p (Pa)",
         "v2_status_done": "CFD Koşu #{id} {ms:.2f} ms'de tamamlandı — |U| maks={vmax:.1f} m/s, p min={pmin:.0f} Pa.",
         "v2_dlg_missing_body": "'ml/weights/best_aeroguard_v2_airfrans.pt' bulunamadı.\n\nLütfen önce 'python -m ml.train_v2 --epochs 40' komutunu çalıştırın.",
+        "v2_tab_compare": "Gerçek vs. U-Net",
+        "v2_btn_compare": "Karşılaştırmayı Çalıştır",
+        "v2_cmp_waiting": "Bir test vakası seçin ve 'Karşılaştırmayı Çalıştır'a tıklayın",
+        "v2_cmp_gt": "Gerçek Veri (OpenFOAM)",
+        "v2_cmp_pred": "U-Net Tahmini",
+        "v2_cmp_err": "Mutlak Hata |Gerçek − Tahmin|",
     },
 }
 
