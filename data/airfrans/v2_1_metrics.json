@@ -1,0 +1,50 @@
+{
+  "version": "v2.1-airfrans-full-256",
+  "grid_size": 256,
+  "checkpoint_epoch": 49,
+  "best_val_loss": 0.019972,
+  "parameters": 7763395,
+  "num_test_samples": 150,
+  "fields": {
+    "u_x": {
+      "unit": "m/s",
+      "mae": 1.2427,
+      "rmse": 1.7062,
+      "r2": 0.99222,
+      "ssim": 0.98058
+    },
+    "u_y": {
+      "unit": "m/s",
+      "mae": 0.5825,
+      "rmse": 0.7942,
+      "r2": 0.99151,
+      "ssim": 0.93907
+    },
+    "velocity_magnitude": {
+      "unit": "m/s",
+      "mae": 1.2411,
+      "rmse": 1.702,
+      "r2": 0.99244,
+      "ssim": 0.98138
+    },
+    "pressure": {
+      "unit": "Pa",
+      "mae": 48.3545,
+      "rmse": 73.2687,
+      "r2": 0.98942,
+      "ssim": 0.89765
+    }
+  },
+  "latency_benchmark": {
+    "device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "grid_size": 256,
+    "warmup_runs": 20,
+    "timed_runs": 200,
+    "mean_ms": 3.733,
+    "std_ms": 1.373,
+    "min_ms": 2.843,
+    "max_ms": 8.805,
+    "estimated_fps": 267.9,
+    "precision": "AMP (FP16/FP32)"
+  }
+}

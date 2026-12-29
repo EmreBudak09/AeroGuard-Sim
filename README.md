@@ -1,58 +1,41 @@
-# AeroGuard-Sim v2.0
+# AeroGuard-Sim v2.1
 
-**AeroGuard-Sim** is a Scientific Machine Learning (SciML) desktop simulation room for real-time 2D aerodynamic CFD surrogate modeling. Starting from a parametric synthetic physics baseline (`v1.0-synthetic` tag), **v2.0** upgrades the entire data, modeling, and UI pipeline to real **OpenFOAM RANS CFD simulations** from the NeurIPS **AirfRANS** benchmark dataset — predicting physical **velocity (`m/s`)** and **static pressure (`Pa`)** fields in milliseconds on a consumer GPU.
+**AeroGuard-Sim** is a Scientific Machine Learning (SciML) desktop simulation room for real-time 2D aerodynamic CFD surrogate modeling. Starting from a parametric synthetic physics baseline (`v1.0-synthetic` tag), **v2.0** (`v2.0-scarce-128` tag) introduced real **OpenFOAM RANS CFD simulations** from the NeurIPS **AirfRANS** benchmark dataset (`400` sims, `128×128`), and **v2.1** (`v2.1-airfrans-full-256`) scales up to the **`full` split (`1,000` OpenFOAM simulations) at `256×256` resolution** — predicting physical **velocity (`m/s`)** and **static pressure (`Pa`)** fields in **`3.73 ms`** (`267.9 FPS`) on a consumer RTX 4060 GPU.
 
 ![AeroGuard-Sim v2.0 Real AirfRANS CFD UI](data/exports/v2_ui_en.png)
 
 ---
 
-## Evolution: `v1.0-synthetic` → `v2.0-airfrans`
+## Benchmark Comparison: `v2.0` (`128×128` Scarce) vs. `v2.1` (`256×256` Full)
 
-| Aspect | `v1.0-synthetic` (tag) | **`v2.0-airfrans` (current branch)** |
-| --- | --- | --- |
-| **Physics Source** | Synthetic NumPy/SciPy heuristics | **Real OpenFOAM RANS CFD (NeurIPS AirfRANS)** |
-| **Geometry** | Parametric rocket / jet binary masks | **Real AirfRANS airfoil meshes (`x ∈ [-0.5, 1.5] m`)** |
-| **Target Units** | Normalized `[0.0, 1.0]` heatmaps | **Physical `u_x`, `u_y`, `|U|` (`m/s`) & static pressure `p` (`Pa`)** |
-| **Model Output Head** | `Sigmoid` | **Linear head + global z-score standardization (`norm_stats.json`)** |
-| **Loss Function** | `MSE + 0.20 × L1` | **Fluid-masked `MSE + 0.25 × SmoothL1`** |
-| **Quantitative Validation** | Heuristic sanity checks | **`MAE`, `RMSE`, `R²`, and `SSIM` on held-out OpenFOAM test set** |
-
----
-
-## Real OpenFOAM Dataset Preview (`128 × 128`)
-
-Unstructured AirfRANS OpenFOAM point clouds are interpolated onto a uniform `128 × 128` grid focusing on the airfoil bounding box (`x ∈ [-0.5, 1.5] m`, `y ∈ [-0.75, 0.75] m`), with interior solid cells masked out cleanly and kinematic pressure (`p/ρ`) converted to static pressure (`Pa`).
-
-![AirfRANS Real OpenFOAM Sample Preview](data/exports/airfrans_sample_preview.png)
+| Metric | `v2.0-scarce-128` | **`v2.1-airfrans-full-256`** |
+| --- | :---: | :---: |
+| **OpenFOAM Simulations** | `400` (`scarce`, `60` test) | **`1,000` (`full`, `150` test)** |
+| **Grid Resolution** | `128 × 128` | **`256 × 256` (4× pixels)** |
+| **Epochs / Train Time (RTX 4060 AMP)** | `40` ep / `29.2 s` | `60` ep / `390.3 s` |
+| **Loss Function** | Masked `MSE + 0.25 SL1` | **Gradient-weighted wall-focused masked `MSE + 0.25 SL1`** |
+| **`u_x` R² / SSIM** | `0.98913` / `0.96417` | **`0.99222` / `0.98058`** |
+| **`u_y` R² / SSIM** | `0.99055` / `0.93627` | **`0.99151` / `0.93907`** |
+| **`\|U\|` RMSE (`m/s`)** | `1.8464 m/s` | **`1.7020 m/s`** |
+| **`\|U\|` R² / SSIM** | `0.98944` / `0.96591` | **`0.99244` / `0.98138`** |
+| **`p` R² / MAE (`Pa`)** | `0.98759` / `42.86 Pa` | **`0.98942` / `48.35 Pa`** |
+| **Pure CUDA Latency (200 runs, AMP)** | `3.709 ms` (`269.6 FPS`) | **`3.733 ms` (`267.9 FPS`)** |
 
 ---
 
-## v2.0 Quantitative Validation (Held-Out OpenFOAM Test Set)
+## Real OpenFOAM Dataset Preview (`v2.1` — `256 × 256`)
 
-Evaluated across **60 held-out OpenFOAM simulations** (`AeroGuardUNet`, `7,763,395` params, `40` epochs trained in `29.2 s` on an **NVIDIA GeForce RTX 4060 Laptop GPU**):
+Unstructured AirfRANS OpenFOAM point clouds (`full` split, `1,000` simulations) are interpolated via multi-core `ProcessPoolExecutor` onto a uniform `256 × 256` grid (`x ∈ [-0.5, 1.5] m`, `y ∈ [-0.75, 0.75] m`), with interior solid cells masked out cleanly and kinematic pressure (`p/ρ`) converted to static pressure (`Pa`).
 
-| Field | Unit | MAE | RMSE | R² | SSIM |
-| --- | :---: | :---: | :---: | :---: | :---: |
-| `u_x` | `m/s` | `1.1200` | `1.8593` | **`0.98913`** | **`0.96417`** |
-| `u_y` | `m/s` | `0.5332` | `0.7942` | **`0.99055`** | **`0.93627`** |
-| `velocity_magnitude` (`\|U\|`) | `m/s` | `1.1132` | `1.8464` | **`0.98944`** | **`0.96591`** |
-| `pressure` (`p`) | `Pa` | `42.8594` | `69.3164` | **`0.98759`** | **`0.90482`** |
+![AirfRANS Full 256x256 Sample Preview](data/exports/airfrans_256_sample_preview.png)
 
-### Pure CUDA Inference Latency Benchmark (RTX 4060 Laptop GPU, AMP)
+---
 
-Measured on a single `(1, 4, 128, 128)` tensor over **200 timed runs** after **20 warm-up iterations** via `torch.cuda.Event` (`scripts/benchmark_cuda.py`):
+## v2.1 Training Curve & Test Set Predictions (`150` Held-Out OpenFOAM Sims)
 
-| Metric | Value |
-| --- | :---: |
-| Mean Latency | **`3.709 ms ± 0.325 ms`** |
-| Min / Max Latency | `3.099 ms` / `5.091 ms` |
-| Throughput | **`269.6 FPS`** |
+![AeroGuard-Sim v2.1 Training Curve](data/exports/v2_1_training_curve.png)
 
-### Loss Curve & Test Set Predictions
-
-![AeroGuard-Sim v2.0 Training Curve](data/exports/v2_training_curve.png)
-
-![AeroGuard-Sim v2.0 Test Set Predictions](data/exports/v2_prediction_preview.png)
+![AeroGuard-Sim v2.1 256x256 Test Set Predictions](data/exports/v2_1_prediction_preview.png)
 
 ---
 

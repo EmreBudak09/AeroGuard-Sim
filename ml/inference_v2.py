@@ -18,13 +18,26 @@ import numpy as np
 import torch
 from skimage.metrics import structural_similarity as ssim
 
+from config.settings import PROJECT_ROOT
 from core.airfrans_loader import (
+    AIRFRANS_DIR,
     AIRFRANS_NORM_STATS_PATH,
     AIRFRANS_NPZ_PATH,
     denormalize_targets,
 )
 from ml.model_unet import AeroGuardUNet
 from ml.train_v2 import V2_CHECKPOINT_PATH
+
+V2_1_CHECKPOINT_PATH: Path = PROJECT_ROOT / "ml" / "weights" / "best_aeroguard_v2_1_256.pt"
+V2_1_STATS_PATH: Path = AIRFRANS_DIR / "norm_stats_256.json"
+V2_1_DATASET_PATH: Path = AIRFRANS_DIR / "airfrans_full_256.npz"
+
+
+def resolve_latest_airfrans_artifacts() -> tuple[Path, Path, Path, str]:
+    """Auto-select v2.1 (256x256 full) if available, else fall back to v2.0 (128x128)."""
+    if V2_1_CHECKPOINT_PATH.exists() and V2_1_STATS_PATH.exists() and V2_1_DATASET_PATH.exists():
+        return V2_1_CHECKPOINT_PATH, V2_1_STATS_PATH, V2_1_DATASET_PATH, "v2.1 (256×256)"
+    return V2_CHECKPOINT_PATH, AIRFRANS_NORM_STATS_PATH, AIRFRANS_NPZ_PATH, "v2.0 (128×128)"
 
 
 @dataclass(frozen=True)
@@ -89,24 +102,26 @@ class AirfRANSPredictor:
 
     def __init__(
         self,
-        checkpoint_path: Path | str = V2_CHECKPOINT_PATH,
-        stats_path: Path | str = AIRFRANS_NORM_STATS_PATH,
-        dataset_path: Path | str = AIRFRANS_NPZ_PATH,
+        checkpoint_path: Path | str | None = None,
+        stats_path: Path | str | None = None,
+        dataset_path: Path | str | None = None,
         device: str | torch.device | None = None,
     ) -> None:
-        self.checkpoint_path = Path(checkpoint_path)
-        self.stats_path = Path(stats_path)
-        self.dataset_path = Path(dataset_path)
+        auto_ckpt, auto_stats, auto_ds, auto_label = resolve_latest_airfrans_artifacts()
+        self.checkpoint_path = Path(checkpoint_path) if checkpoint_path is not None else auto_ckpt
+        self.stats_path = Path(stats_path) if stats_path is not None else auto_stats
+        self.dataset_path = Path(dataset_path) if dataset_path is not None else auto_ds
+        self.model_label = auto_label
 
         if not self.checkpoint_path.exists():
             raise FileNotFoundError(
-                f"v2.0 checkpoint not found at '{self.checkpoint_path}'. "
-                "Run 'python -m ml.train_v2 --epochs 40' first."
+                f"Checkpoint not found at '{self.checkpoint_path}'. "
+                "Run 'python -m ml.train_v2_256' or 'python -m ml.train_v2' first."
             )
         if not self.stats_path.exists():
             raise FileNotFoundError(
                 f"Normalization stats not found at '{self.stats_path}'. "
-                "Run 'python scripts/prepare_airfrans.py' first."
+                "Run 'python scripts/prepare_airfrans_256.py' or 'prepare_airfrans.py' first."
             )
 
         if device is None:
@@ -117,6 +132,7 @@ class AirfRANSPredictor:
         with open(self.stats_path, "r", encoding="utf-8") as f:
             self.norm_stats: dict[str, Any] = json.load(f)
 
+        self.grid_size = int(self.norm_stats.get("grid_size", 128))
         self.ckpt = torch.load(self.checkpoint_path, map_location=self.device, weights_only=False)
         self.model = AeroGuardUNet(
             in_channels=int(self.ckpt.get("in_channels", 4)),
@@ -127,11 +143,11 @@ class AirfRANSPredictor:
         self.model.load_state_dict(self.ckpt["model_state_dict"])
         self.model.eval()
 
-        # Perform a couple of silent warm-up passes so the first UI run shows true CUDA latency
+        # Perform silent warm-up passes so the first UI run shows true CUDA latency
         self._warmup()
 
     def _warmup(self, iters: int = 5) -> None:
-        dummy = torch.zeros(1, 4, 128, 128, device=self.device, dtype=torch.float32)
+        dummy = torch.zeros(1, 4, self.grid_size, self.grid_size, device=self.device, dtype=torch.float32)
         with torch.no_grad():
             for _ in range(iters):
                 with torch.amp.autocast("cuda", enabled=(self.device.type == "cuda")):
