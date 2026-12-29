@@ -1,183 +1,142 @@
-# AeroGuard-Sim
+# AeroGuard-Sim v2.0
 
-**AeroGuard-Sim** is a deep learning-based 2D jet and rocket aerodynamic & structural stress simulation room. The project combines a parametric synthetic physics factory, a CUDA-trained PyTorch U-Net surrogate model, and a clean light-themed PySide6 desktop GUI for real-time stress evaluation, SQLite run tracking, and report export.
+**AeroGuard-Sim** is a Scientific Machine Learning (SciML) desktop simulation room for real-time 2D aerodynamic CFD surrogate modeling. Starting from a parametric synthetic physics baseline (`v1.0-synthetic` tag), **v2.0** upgrades the entire data, modeling, and UI pipeline to real **OpenFOAM RANS CFD simulations** from the NeurIPS **AirfRANS** benchmark dataset — predicting physical **velocity (`m/s`)** and **static pressure (`Pa`)** fields in milliseconds on a consumer GPU.
 
-![AeroGuard-Sim Synthetic Sample Preview](data/exports/sample_preview.png)
-
----
-
-## Project Status: Phase 4 Complete
-
-- [x] **Phase 1 — Data Factory & Core Physics Heuristics**
-  - Centralized configuration and material library (`config/settings.py`)
-  - Parametric 2D airframe geometry builder supporting `rocket`, `delta_jet`, and `swept_jet` (`core/geometry_builder.py`)
-  - Vectorized synthetic physics engine computing normalized pressure, thermal, and structural stress heatmaps (`core/physics_generator.py`)
-  - Compressed dataset generator CLI with progress bar and preview export (`generate_dataset.py`)
-- [x] **Phase 2 — PyTorch Surrogate U-Net Model & CUDA Training Pipeline**
-  - Reproducible 80/20 PyTorch `Dataset` / `DataLoader` pipeline (`ml/dataset.py`)
-  - Lightweight 4-level 2D U-Net surrogate (`AeroGuardUNet`, ~7.76M params) tailored for `128 × 128` grids (`ml/model_unet.py`)
-  - Mixed-precision (AMP) CUDA training pipeline with `AdamW`, `ReduceLROnPlateau`, and combined MSE + L1 loss (`ml/train.py`)
-  - Reusable low-latency inference engine (`AeroGuardPredictor`, `ml/inference.py`)
-- [x] **Phase 3 — Light-Themed PySide6 Simulation Room UI**
-  - Material-aware critical stress evaluator & hotspot detector (`core/evaluator.py`)
-  - SQLite persistence manager for simulation run history (`storage/db_manager.py`)
-  - High-resolution light-themed PNG report exporter (`storage/report_exporter.py`)
-  - High-contrast light-themed PySide6 desktop app with live EN/TR toggle, non-blocking `QThread` inference, interactive 2×2 heatmap viewer, safety diagnostics card, and Run History tab (`ui/`, `main.py`)
-- [x] **Phase 4 — Altitude & Atmospheric Density Integration (5-Channel U-Net)**
-  - Exponential atmospheric density model $\rho(h) / \rho_0 = e^{-h / H}$ (`H = 8.5 km`, `h ∈ [0, 50] km`)
-  - Expanded 5-channel input tensor `[mask, Mach, AoA, material, altitude]`
-  - Altitude slider in the UI, automatic SQLite schema migration (`altitude_km`), and altitude reporting in Run History & PNG reports
+![AeroGuard-Sim v2.0 Real AirfRANS CFD UI](data/exports/v2_ui_en.png)
 
 ---
 
-## Latest Training Results (Phase 4 — 5-Channel U-Net)
+## Evolution: `v1.0-synthetic` → `v2.0-airfrans`
 
-Trained on an **NVIDIA GeForce RTX 4060 Laptop GPU (8 GB VRAM)** with `torch 2.6.0+cu124` and automatic mixed precision (`torch.amp`):
+| Aspect | `v1.0-synthetic` (tag) | **`v2.0-airfrans` (current branch)** |
+| --- | --- | --- |
+| **Physics Source** | Synthetic NumPy/SciPy heuristics | **Real OpenFOAM RANS CFD (NeurIPS AirfRANS)** |
+| **Geometry** | Parametric rocket / jet binary masks | **Real AirfRANS airfoil meshes (`x ∈ [-0.5, 1.5] m`)** |
+| **Target Units** | Normalized `[0.0, 1.0]` heatmaps | **Physical `u_x`, `u_y`, `|U|` (`m/s`) & static pressure `p` (`Pa`)** |
+| **Model Output Head** | `Sigmoid` | **Linear head + global z-score standardization (`norm_stats.json`)** |
+| **Loss Function** | `MSE + 0.20 × L1` | **Fluid-masked `MSE + 0.25 × SmoothL1`** |
+| **Quantitative Validation** | Heuristic sanity checks | **`MAE`, `RMSE`, `R²`, and `SSIM` on held-out OpenFOAM test set** |
+
+---
+
+## Real OpenFOAM Dataset Preview (`128 × 128`)
+
+Unstructured AirfRANS OpenFOAM point clouds are interpolated onto a uniform `128 × 128` grid focusing on the airfoil bounding box (`x ∈ [-0.5, 1.5] m`, `y ∈ [-0.75, 0.75] m`), with interior solid cells masked out cleanly and kinematic pressure (`p/ρ`) converted to static pressure (`Pa`).
+
+![AirfRANS Real OpenFOAM Sample Preview](data/exports/airfrans_sample_preview.png)
+
+---
+
+## v2.0 Quantitative Validation (Held-Out OpenFOAM Test Set)
+
+Evaluated across **60 held-out OpenFOAM simulations** (`AeroGuardUNet`, `7,763,395` params, `40` epochs trained in `29.2 s` on an **NVIDIA GeForce RTX 4060 Laptop GPU**):
+
+| Field | Unit | MAE | RMSE | R² | SSIM |
+| --- | :---: | :---: | :---: | :---: | :---: |
+| `u_x` | `m/s` | `1.1200` | `1.8593` | **`0.98913`** | **`0.96417`** |
+| `u_y` | `m/s` | `0.5332` | `0.7942` | **`0.99055`** | **`0.93627`** |
+| `velocity_magnitude` (`\|U\|`) | `m/s` | `1.1132` | `1.8464` | **`0.98944`** | **`0.96591`** |
+| `pressure` (`p`) | `Pa` | `42.8594` | `69.3164` | **`0.98759`** | **`0.90482`** |
+
+### Pure CUDA Inference Latency Benchmark (RTX 4060 Laptop GPU, AMP)
+
+Measured on a single `(1, 4, 128, 128)` tensor over **200 timed runs** after **20 warm-up iterations** via `torch.cuda.Event` (`scripts/benchmark_cuda.py`):
 
 | Metric | Value |
 | --- | :---: |
-| Architecture | `AeroGuardUNet` (5 → 3 channels, base width 32) |
-| Trainable Parameters | `7,763,683` |
-| Dataset Split | `8,000` train / `2,000` validation (`10,000` total, `batch_size = 32`) |
-| Loss Function | `MSE + 0.20 × L1` |
-| Epochs / Training Time | `50` epochs in `925.4 s` (~`18.5 s` / epoch) |
-| Best Validation Loss | `0.00012` (Epoch 47) |
-| Best Validation MAE | `0.00058` (~0.058% mean error on `[0, 1]`) |
-| Single-Sample GPU Latency | `~4–5 ms` (via `AeroGuardPredictor`) |
+| Mean Latency | **`3.709 ms ± 0.325 ms`** |
+| Min / Max Latency | `3.099 ms` / `5.091 ms` |
+| Throughput | **`269.6 FPS`** |
 
-### Loss Curve
+### Loss Curve & Test Set Predictions
 
-![AeroGuardUNet Training and Validation Loss](data/exports/training_curve.png)
+![AeroGuard-Sim v2.0 Training Curve](data/exports/v2_training_curve.png)
 
-### Validation Predictions (Ground Truth vs. U-Net vs. Absolute Error)
-
-![AeroGuardUNet Validation Prediction Preview](data/exports/prediction_preview.png)
+![AeroGuard-Sim v2.0 Test Set Predictions](data/exports/v2_prediction_preview.png)
 
 ---
 
-## Desktop Application (Phase 3)
+## Desktop Application Features (Light Theme + Live EN / TR)
 
-Launch the light-themed Simulation Room with:
+- **Real AirfRANS Test Case Selector:** Browse held-out OpenFOAM simulations and optionally toggle **Compare with OpenFOAM Ground Truth**.
+- **Two-Way Synchronized `QSlider` + `QDoubleSpinBox`:** Drag sliders or type exact free-stream velocity `U∞` (`m/s`) and Angle of Attack `AoA` (`°`).
+- **4-Panel Real-Unit Canvas:** Airfoil Mask, Velocity Magnitude `|U|` (`m/s`), Static Pressure `p` (`Pa`), and Error `|Pred − OpenFOAM|` (`m/s`) or `u_x` (`m/s`).
+- **Diagnostics Panel:** Pure CUDA inference latency (`ms`), velocity/pressure extrema, and live `MAE`, `RMSE`, and `SSIM`.
+- **SQLite Run History & PNG Report Export:** Stores v2.0 runs in `cfd_runs` (`data/aeroguard_history.db`) and exports publication-ready reports (`data/exports/report_v2_*.png`).
+- **Instant Bilingual Toggle (`EN • TR`):** Switches all headers, plots, tables, tooltips, and status messages between English and Turkish.
+
+![AeroGuard-Sim v2.0 Turkish Mode](data/exports/v2_ui_tr.png)
+
+---
+
+## Quickstart
 
 ```bash
+# 1. Install v2.0 dependencies (use CUDA PyTorch wheel for GPU acceleration)
+pip install -r requirements-v2.txt
+pip install torch --index-url https://download.pytorch.org/whl/cu124
+
+# 2. Download & interpolate the AirfRANS OpenFOAM dataset (scarce split)
+python scripts/prepare_airfrans.py --task scarce --grid-size 128
+
+# 3. Train the v2.0 linear-head U-Net surrogate
+python -m ml.train_v2 --epochs 40
+
+# 4. Evaluate metrics (MAE, RMSE, R², SSIM) & run strict CUDA latency benchmark
+python -m ml.evaluate_v2
+python scripts/benchmark_cuda.py
+
+# 5. Launch the light-themed bilingual desktop app
 python main.py
-```
 
-Key features:
-- **Simulation Room tab**
-  - **Left Control Panel:** Select airframe type (`rocket`, `delta_jet`, `swept_jet`), material (`Aluminum`, `Titanium`, `Carbon Composite`), Mach (`0.50–5.00`), Angle of Attack (`-15°` to `+15°`), and nose/thickness/wing geometry sliders.
-  - **Center 2×2 Heatmap Viewer:** Live Geometry Mask, Pressure/Shockwave (`turbo`), Thermal Load (`inferno`), and Structural Stress (`turbo`) with red hotspot markers.
-  - **Right Diagnostics Panel:** Structural Safety Score (`0–100%`), Risk badge (`LOW` / `MODERATE` / `CRITICAL`), peak metrics, critical pixel count, engineering alerts, and inference latency (`ms`).
-- **Run History tab**
-  - SQLite-backed table (`data/aeroguard_history.db`) with risk-colored badges, refresh, and delete controls.
-- **High-Res Report Export**
-  - Saves publication-ready PNG reports to `data/exports/report_<timestamp>.png`.
-
-### Live Application Screenshots
-
-**Simulation Room (English — Sea-Level Mach 4.80, Aluminum → `CRITICAL`)**
-
-![AeroGuard-Sim Simulation Room EN](data/exports/ui_simulation_en.png)
-
-**Simulation Room (Turkish — 38 km High-Altitude Mach 4.80, Titanium → `LOW`)**
-
-![AeroGuard-Sim Simulation Room TR](data/exports/ui_simulation_tr.png)
-
-**Run History Tab (SQLite Persistence with Altitude & Risk Badges)**
-
-![AeroGuard-Sim Run History](data/exports/ui_history.png)
-
----
-
-## Multi-Layer Architecture
-
-```mermaid
-flowchart LR
-    A["Config Layer<br/>(config/settings.py)"] --> B["Geometry & Physics<br/>(core/)"]
-    B --> C["PyTorch Surrogate<br/>(ml/model_unet.py & inference.py)"]
-    C --> D["Critical Evaluator<br/>(core/evaluator.py)"]
-    D --> E["Storage & Reports<br/>(storage/)"]
-    D --> F["PySide6 Light UI<br/>(ui/ & main.py)"]
+# 6. Run CPU-only core unit tests
+python -m pytest -v tests/
 ```
 
 ---
 
-## Repository Structure
+## Key Repository Layout
 
 ```text
 AeroGuard-Sim/
 ├── config/
-│   ├── __init__.py
 │   └── settings.py
 ├── core/
-│   ├── __init__.py
-│   ├── geometry_builder.py
-│   ├── physics_generator.py
-│   └── evaluator.py
+│   ├── airfrans_loader.py       # v2.0 OpenFOAM AirfRANS loader & 128x128 interpolation
+│   ├── geometry_builder.py      # v1.0 synthetic geometry builder
+│   ├── physics_generator.py     # v1.0 synthetic physics engine
+│   └── evaluator.py             # v1.0 structural stress evaluator
 ├── ml/
-│   ├── __init__.py
-│   ├── dataset.py
-│   ├── model_unet.py
-│   ├── train.py
-│   ├── inference.py
-│   └── weights/                 # Local checkpoints (*.pt ignored by Git)
+│   ├── model_unet.py            # Shared 2D U-Net (Sigmoid for v1, Linear for v2)
+│   ├── train_v2.py              # v2.0 fluid-masked training pipeline
+│   ├── evaluate_v2.py           # v2.0 MAE / RMSE / R² / SSIM evaluator
+│   └── inference_v2.py          # v2.0 cached predictor with CUDA Event timing
+├── scripts/
+│   ├── prepare_airfrans.py      # AirfRANS download & preprocessing CLI
+│   └── benchmark_cuda.py        # Pure GPU forward-pass latency benchmark
 ├── storage/
-│   ├── __init__.py
-│   ├── db_manager.py
-│   └── report_exporter.py
+│   ├── db_manager.py            # SQLite persistence (v1 simulations + v2 cfd_runs)
+│   └── report_exporter_v2.py    # High-res real-unit PNG report exporter
 ├── ui/
-│   ├── __init__.py
-│   ├── theme.py
-│   ├── workers.py
-│   ├── main_window.py
+│   ├── i18n.py                  # Full EN / TR dictionary
+│   ├── theme.py                 # High-contrast LIGHT theme QSS
+│   ├── workers_v2.py            # Non-blocking QThread CFD worker
+│   ├── main_window.py           # v2.0 CFD Simulation Room & Run History
 │   └── widgets/
-│       ├── __init__.py
-│       ├── control_panel.py
-│       ├── canvas_viewer.py
-│       └── metrics_panel.py
+│       ├── control_panel_v2.py  # Synchronized QSlider + QDoubleSpinBox
+│       ├── plot_canvas_v2.py    # Real m/s & Pa 2x2 Matplotlib canvas
+│       └── metrics_panel_v2.py  # Extrema, latency & live GT metrics
+├── tests/
+│   └── test_simulation_core.py  # CPU-only pytest suite (CI)
 ├── data/
-│   ├── synthetic/               # Local datasets (*.npz ignored by Git)
-│   └── exports/
-│       ├── sample_preview.png
-│       ├── training_curve.png
-│       └── prediction_preview.png
+│   ├── airfrans/
+│   │   ├── norm_stats.json      # Tracked global mean/std & unit metadata
+│   │   └── v2_metrics.json      # Tracked test metrics & CUDA benchmark
+│   └── exports/                 # Tracked README preview & UI screenshots
 ├── main.py
-├── generate_dataset.py
 ├── requirements.txt
-├── .gitignore
-└── README.md
+└── requirements-v2.txt
 ```
-
----
-
-## Full Setup & Workflow
-
-1. **Create a virtual environment and install dependencies:**
-   ```bash
-   python -m venv .venv
-   # Windows PowerShell
-   .venv\Scripts\Activate.ps1
-   # macOS / Linux
-   # source .venv/bin/activate
-
-   pip install -r requirements.txt
-   ```
-   > For NVIDIA CUDA GPU acceleration, install the matching CUDA build of PyTorch (e.g., `pip install torch --index-url https://download.pytorch.org/whl/cu124`).
-
-2. **Phase 1 — Generate synthetic dataset (default: 2000 samples):**
-   ```bash
-   python generate_dataset.py
-   ```
-
-3. **Phase 2 — Train the U-Net surrogate model:**
-   ```bash
-   python -m ml.train --epochs 25 --batch-size 32
-   ```
-
-4. **Phase 3 — Launch the Simulation Room GUI:**
-   ```bash
-   python main.py
-   ```
 
 ---
 

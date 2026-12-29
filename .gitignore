@@ -36,6 +36,8 @@ data/exports/report_*.png
 !data/exports/airfrans_sample_preview.png
 !data/exports/v2_training_curve.png
 !data/exports/v2_prediction_preview.png
+!data/exports/v2_ui_en.png
+!data/exports/v2_ui_tr.png
 !data/exports/ui_simulation_en.png
 !data/exports/ui_simulation_tr.png
 !data/exports/ui_history.png

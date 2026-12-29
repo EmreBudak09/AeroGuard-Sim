@@ -73,6 +73,24 @@ class DatabaseManager:
                 conn.execute(
                     "ALTER TABLE simulations ADD COLUMN altitude_km REAL NOT NULL DEFAULT 0.0"
                 )
+            # v2.0 Real AirfRANS CFD run-history table (coexists cleanly with v1.0)
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS cfd_runs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp TEXT NOT NULL,
+                    case_name TEXT NOT NULL,
+                    u_inf_ms REAL NOT NULL,
+                    aoa_deg REAL NOT NULL,
+                    max_velocity_ms REAL NOT NULL,
+                    min_velocity_ms REAL NOT NULL,
+                    min_pressure_pa REAL NOT NULL,
+                    max_pressure_pa REAL NOT NULL,
+                    inference_ms REAL NOT NULL,
+                    report_path TEXT DEFAULT ''
+                )
+                """
+            )
             conn.commit()
 
     def insert_run(
@@ -152,6 +170,85 @@ class DatabaseManager:
         with self._connect() as conn:
             cursor = conn.execute(
                 "DELETE FROM simulations WHERE id = ?",
+                (int(run_id),),
+            )
+            conn.commit()
+            return cursor.rowcount > 0
+
+    # ------------------------------------------------------------------
+    # v2.0 Real AirfRANS CFD Run History Helpers
+    # ------------------------------------------------------------------
+
+    def insert_cfd_run(
+        self,
+        case_name: str,
+        u_inf_ms: float,
+        aoa_deg: float,
+        max_velocity_ms: float,
+        min_velocity_ms: float,
+        min_pressure_pa: float,
+        max_pressure_pa: float,
+        inference_ms: float,
+        report_path: str = "",
+        timestamp: str | None = None,
+    ) -> int:
+        """Insert a v2.0 AirfRANS CFD run and return its row ID."""
+        ts = timestamp or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with self._connect() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO cfd_runs (
+                    timestamp, case_name, u_inf_ms, aoa_deg,
+                    max_velocity_ms, min_velocity_ms,
+                    min_pressure_pa, max_pressure_pa,
+                    inference_ms, report_path
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    ts,
+                    case_name,
+                    float(u_inf_ms),
+                    float(aoa_deg),
+                    float(max_velocity_ms),
+                    float(min_velocity_ms),
+                    float(min_pressure_pa),
+                    float(max_pressure_pa),
+                    float(inference_ms),
+                    report_path,
+                ),
+            )
+            conn.commit()
+            return int(cursor.lastrowid)
+
+    def update_cfd_report_path(self, run_id: int, report_path: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE cfd_runs SET report_path = ? WHERE id = ?",
+                (report_path, int(run_id)),
+            )
+            conn.commit()
+
+    def get_recent_cfd_runs(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, timestamp, case_name, u_inf_ms, aoa_deg,
+                       max_velocity_ms, min_velocity_ms,
+                       min_pressure_pa, max_pressure_pa,
+                       inference_ms, report_path
+                FROM cfd_runs
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (int(limit),),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def delete_cfd_run(self, run_id: int) -> bool:
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "DELETE FROM cfd_runs WHERE id = ?",
                 (int(run_id),),
             )
             conn.commit()
