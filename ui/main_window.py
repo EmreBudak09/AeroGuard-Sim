@@ -148,6 +148,7 @@ class MainWindow(QMainWindow):
         self.control_panel.case_changed.connect(self._on_case_changed)
 
         self.canvas_viewer = PlotCanvasV2(bbox=bbox, lang=self._lang)
+        self.control_panel.streamlines_toggled.connect(self.canvas_viewer.set_streamlines_visible)
         self.metrics_panel = MetricsPanelV2(lang=self._lang)
 
         layout.addWidget(self.control_panel)

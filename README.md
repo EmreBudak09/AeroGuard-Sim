@@ -43,8 +43,8 @@ Unstructured AirfRANS OpenFOAM point clouds (`full` split, `1,000` simulations) 
 
 - **Real AirfRANS Test Case Selector:** Browse held-out OpenFOAM simulations and optionally toggle **Compare with OpenFOAM Ground Truth**.
 - **Two-Way Synchronized `QSlider` + `QDoubleSpinBox`:** Drag sliders or type exact free-stream velocity `U∞` (`m/s`) and Angle of Attack `AoA` (`°`).
-- **4-Panel Real-Unit Canvas:** Airfoil Mask, Velocity Magnitude `|U|` (`m/s`), Static Pressure `p` (`Pa`), and Error `|Pred − OpenFOAM|` (`m/s`) or `u_x` (`m/s`).
-- **Diagnostics Panel:** Pure CUDA inference latency (`ms`), velocity/pressure extrema, and live `MAE`, `RMSE`, and `SSIM`.
+- **4-Panel Real-Unit Canvas:** Airfoil Mask, Velocity Magnitude `|U|` (`m/s`), Static Pressure `p` (`Pa`), and Error `|Pred − OpenFOAM|` (`m/s`) or `u_x` (`m/s`), plus an optional **Show Flow Streamlines** (`streamplot`) overlay routed cleanly around the solid airfoil.
+- **Aerodynamic Coefficients & Diagnostics:** Pure CUDA inference latency (`ms`), velocity/pressure extrema, live `MAE`/`RMSE`/`SSIM`, and zero-retraining surface-pressure integration for **Lift (`C_L`)**, **Pressure Drag (`C_D`)**, and **Glide Ratio (`L/D`)** (`ml/aero_metrics.py`).
 - **SQLite Run History & PNG Report Export:** Stores v2.0 runs in `cfd_runs` (`data/aeroguard_history.db`) and exports publication-ready reports (`data/exports/report_v2_*.png`).
 - **Instant Bilingual Toggle (`EN • TR`):** Switches all headers, plots, tables, tooltips, and status messages between English and Turkish.
 

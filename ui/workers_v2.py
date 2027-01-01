@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QThread, Signal
 
+from ml.aero_metrics import compute_aero_coefficients
 from ml.inference_v2 import AirfRANSPredictor, AirfRANSTestCase, compute_live_metrics
 
 
@@ -42,6 +43,24 @@ class CFDWorker(QThread):
             vel_fluid = result.velocity_magnitude[fluid]
             p_fluid = result.pressure[fluid]
 
+            # Compute surface-pressure aerodynamic coefficients (excluded from CUDA latency)
+            x_min, x_max, y_min, y_max = self.predictor.bbox
+            h, w = self.case.mask.shape
+            dx = (x_max - x_min) / max(w - 1, 1)
+            dy = (y_max - y_min) / max(h - 1, 1)
+            rho = float(self.predictor.norm_stats.get("rho_kg_m3", 1.225))
+            aero = compute_aero_coefficients(
+                pressure=result.pressure,
+                airfoil_mask=self.case.mask,
+                u_inf=self.u_inf,
+                aoa_deg=self.aoa_deg,
+                rho=rho,
+                chord=1.0,
+                dx=dx,
+                dy=dy,
+                y_axis_down=True,
+            )
+
             metrics = None
             vel_err = None
             if self.compare_gt:
@@ -62,6 +81,7 @@ class CFDWorker(QThread):
                     "aoa_deg": self.aoa_deg,
                     "compare_gt": self.compare_gt,
                     "result": result,
+                    "aero": aero,
                     "metrics": metrics,
                     "vel_err": vel_err,
                     "max_vel": float(vel_fluid.max()),

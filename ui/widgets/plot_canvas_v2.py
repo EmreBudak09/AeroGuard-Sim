@@ -22,6 +22,7 @@ class PlotCanvasV2(QWidget):
         super().__init__(parent)
         self._lang = lang
         self._bbox = bbox
+        self._show_streamlines = False
         self._last_payload: dict[str, object] | None = None
 
         layout = QVBoxLayout(self)
@@ -33,6 +34,12 @@ class PlotCanvasV2(QWidget):
 
         self.axes = self.figure.subplots(2, 2)
         self.show_placeholder()
+
+    def set_streamlines_visible(self, visible: bool) -> None:
+        """Toggle flow streamline overlay immediately without re-running inference."""
+        self._show_streamlines = bool(visible)
+        if self._last_payload is not None:
+            self.update_cfd(self._last_payload)
 
     def set_language(self, lang: str) -> None:
         self._lang = lang
@@ -103,7 +110,7 @@ class PlotCanvasV2(QWidget):
         self.axes = self.figure.subplots(2, 2)
         self.figure.subplots_adjust(left=0.075, right=0.935, top=0.92, bottom=0.08, hspace=0.34, wspace=0.42)
 
-        for ax, (arr, title, cmap, unit) in zip(self.axes.flat, panels):
+        for idx, (ax, (arr, title, cmap, unit)) in enumerate(zip(self.axes.flat, panels)):
             ax.set_facecolor("#1e293b" if unit is not None else "#f8fafc")
             im = ax.imshow(
                 arr,
@@ -114,6 +121,10 @@ class PlotCanvasV2(QWidget):
                 origin="upper",
                 aspect="auto",
             )
+            # Overlay subtle flow streamlines on Velocity Magnitude panel (idx == 1)
+            if idx == 1 and self._show_streamlines:
+                self._draw_streamlines(ax, result.u_x, result.u_y, solid)
+
             ax.set_title(title, fontsize=10.5, fontweight="bold", color="#0f172a", pad=6)
             ax.set_xlabel("x (m)", fontsize=8.0, color="#475569")
             ax.set_ylabel("y (m)", fontsize=8.0, color="#475569")
@@ -127,3 +138,33 @@ class PlotCanvasV2(QWidget):
                 cbar.outline.set_edgecolor("#cbd5e1")
 
         self.canvas.draw_idle()
+
+    def _draw_streamlines(
+        self,
+        ax,
+        u_x: np.ndarray,
+        u_y: np.ndarray,
+        solid: np.ndarray,
+    ) -> None:
+        """Draw crisp flow streamlines routed cleanly around the masked solid airfoil."""
+        h, w = u_x.shape
+        x_min, x_max, y_min, y_max = self._bbox
+        xs = np.linspace(x_min, x_max, w)
+        # streamplot requires strictly increasing y coordinates, so flip vertically
+        ys_asc = np.linspace(y_min, y_max, h)
+        u_asc = np.ma.masked_where(np.flipud(solid), np.flipud(u_x))
+        v_asc = np.ma.masked_where(np.flipud(solid), np.flipud(u_y))
+
+        ax.streamplot(
+            xs,
+            ys_asc,
+            u_asc,
+            v_asc,
+            color="#ffffff",
+            linewidth=0.75,
+            density=1.15,
+            arrowsize=0.75,
+            broken_streamlines=True,
+        )
+        ax.set_xlim(x_min, x_max)
+        ax.set_ylim(y_min, y_max)
