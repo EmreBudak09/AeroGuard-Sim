@@ -27,6 +27,7 @@ class ControlPanelV2(QWidget):
     run_requested = Signal()
     export_requested = Signal()
     case_changed = Signal(int)
+    streamlines_toggled = Signal(bool)
 
     def __init__(
         self,
@@ -65,6 +66,11 @@ class ControlPanelV2(QWidget):
         self.compare_checkbox = QCheckBox()
         self.compare_checkbox.setChecked(True)
         case_layout.addWidget(self.compare_checkbox)
+
+        self.streamlines_checkbox = QCheckBox()
+        self.streamlines_checkbox.setChecked(False)
+        self.streamlines_checkbox.toggled.connect(self.streamlines_toggled.emit)
+        case_layout.addWidget(self.streamlines_checkbox)
         root.addWidget(self.case_group)
 
         # Flow Conditions (Two-Way Synchronized QSlider + QDoubleSpinBox)
@@ -154,6 +160,7 @@ class ControlPanelV2(QWidget):
         self.case_group.setTitle(tr_text(lang, "v2_group_case"))
         self.case_label.setText(tr_text(lang, "v2_label_case"))
         self.compare_checkbox.setText(tr_text(lang, "v2_compare_gt"))
+        self.streamlines_checkbox.setText(tr_text(lang, "v2_show_streamlines"))
         self.flow_group.setTitle(tr_text(lang, "v2_group_flow"))
         self.u_name_label.setText(tr_text(lang, "v2_label_u_inf"))
         self.aoa_name_label.setText(tr_text(lang, "label_aoa"))

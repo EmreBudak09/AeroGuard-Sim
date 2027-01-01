@@ -85,6 +85,31 @@ class MetricsPanelV2(QWidget):
             grid.addWidget(val, row, 1, alignment=Qt.AlignmentFlag.AlignRight)
         root.addWidget(self.field_group)
 
+        # Aerodynamic Coefficients (Surface-Pressure Integration)
+        self.aero_group = QGroupBox()
+        aero_grid = QGridLayout(self.aero_group)
+        aero_grid.setVerticalSpacing(8)
+
+        self.cl_lbl = QLabel()
+        self.cd_lbl = QLabel()
+        self.ld_lbl = QLabel()
+
+        self.cl_val = self._make_val()
+        self.cd_val = self._make_val()
+        self.ld_val = self._make_val()
+
+        for row, (lbl, val) in enumerate(
+            (
+                (self.cl_lbl, self.cl_val),
+                (self.cd_lbl, self.cd_val),
+                (self.ld_lbl, self.ld_val),
+            )
+        ):
+            lbl.setObjectName("subLabel")
+            aero_grid.addWidget(lbl, row, 0)
+            aero_grid.addWidget(val, row, 1, alignment=Qt.AlignmentFlag.AlignRight)
+        root.addWidget(self.aero_group)
+
         # Live Ground Truth Validation Metrics
         self.gt_group = QGroupBox()
         gt_grid = QGridLayout(self.gt_group)
@@ -138,6 +163,11 @@ class MetricsPanelV2(QWidget):
         self.max_p_lbl.setText(tr_text(lang, "v2_max_p"))
         self.min_p_lbl.setText(tr_text(lang, "v2_min_p"))
 
+        self.aero_group.setTitle(tr_text(lang, "v2_group_aero"))
+        self.cl_lbl.setText(tr_text(lang, "v2_cl_lbl"))
+        self.cd_lbl.setText(tr_text(lang, "v2_cd_lbl"))
+        self.ld_lbl.setText(tr_text(lang, "v2_ld_lbl"))
+
         self.gt_group.setTitle(tr_text(lang, "v2_group_gt"))
         self.v_mae_lbl.setText("|U| MAE:")
         self.v_rmse_lbl.setText("|U| RMSE:")
@@ -164,6 +194,15 @@ class MetricsPanelV2(QWidget):
         self.min_vel_val.setText(f"{float(payload['min_vel']):.2f} m/s")
         self.max_p_val.setText(f"{float(payload['max_p']):.0f} Pa")
         self.min_p_val.setText(f"{float(payload['min_p']):.0f} Pa")
+
+        aero = payload.get("aero")
+        if aero is not None:
+            self.cl_val.setText(f"{aero.cl:+.3f}")
+            self.cd_val.setText(f"{aero.cd_p:+.4f}")
+            self.ld_val.setText(f"{aero.ld_ratio:+.2f}")
+        else:
+            for lbl in (self.cl_val, self.cd_val, self.ld_val):
+                lbl.setText("—")
 
         metrics = payload.get("metrics")
         if metrics is not None:
